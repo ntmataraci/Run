@@ -1,0 +1,1175 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Koşu Simülasyonu — WebGPU</title>
+<style>
+:root{--glass:rgba(10,16,24,.74);--line:rgba(255,255,255,.13);--tx:#e9eef5;--mut:#93a1b3;--ac:#ff7a3d;--cy:#43d3c6;--rd:#ef5350;--bl:#4aa3ff;--ye:#f5b83d}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#05080c;color:var(--tx);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+canvas#gpu{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gpu"></canvas>
+
+<style>
+#err{position:fixed;left:50%;top:16px;transform:translateX(-50%);max-width:min(720px,92vw);background:#3a1214;border:1px solid #ef5350;color:#ffd7d5;padding:12px 16px;border-radius:12px;z-index:50;font-size:13px;white-space:pre-wrap}
+#err[hidden]{display:none}
+</style>
+<div id="err" hidden></div>
+
+<style>
+#hud{position:fixed;inset:0;pointer-events:none;display:none;z-index:5}
+#hud.on{display:block}
+#vig{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(40,0,0,.0) 70%,rgba(0,0,0,.0) 100%);transition:opacity .3s}
+.glass{background:var(--glass);border:1px solid var(--line);border-radius:14px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+#hud .tl{position:absolute;left:16px;top:16px;padding:10px 14px;display:grid;grid-template-columns:auto auto;gap:2px 18px}
+#hud .tl b{font-variant-numeric:tabular-nums;font-size:20px;font-weight:650}
+#hud .tl small{color:var(--mut);display:block;font-size:11px;letter-spacing:.04em;text-transform:uppercase}
+#hud .tr{position:absolute;right:16px;top:16px;padding:10px 14px;text-align:right;font-variant-numeric:tabular-nums}
+#hud .tr .big{font-size:20px;font-weight:650}
+#hud .bl{position:absolute;left:16px;bottom:16px;padding:12px 14px;width:260px}
+.bar{margin:5px 0}
+.bar .lb{display:flex;justify-content:space-between;font-size:11.5px;color:var(--mut);margin-bottom:2px}
+.bar .tk{height:7px;background:rgba(255,255,255,.1);border-radius:6px;overflow:hidden}
+.bar .fl{height:100%;width:50%;border-radius:6px;transition:width .15s}
+#hud .bc{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);padding:8px 10px;text-align:center}
+#hud .bc canvas{display:block;width:min(420px,46vw);height:64px}
+#hud .bc span{font-size:11px;color:var(--mut)}
+#hud .br{position:absolute;right:16px;bottom:16px;padding:10px 14px;text-align:right;font-size:12px;color:var(--mut);line-height:1.7}
+#hud .br b{color:var(--tx);font-variant-numeric:tabular-nums}
+#hud .br kbd{background:rgba(255,255,255,.12);border-radius:5px;padding:0 5px;color:var(--tx);font:11px ui-monospace,monospace}
+#cue{position:absolute;left:50%;top:18%;transform:translateX(-50%);font-size:min(14vw,110px);font-weight:800;text-shadow:0 4px 30px rgba(0,0,0,.6);letter-spacing:.02em;opacity:0;transition:opacity .25s}
+#cue.on{opacity:1}
+#iv{position:absolute;left:50%;top:84px;transform:translateX(-50%);padding:6px 16px;font-weight:650;display:none}
+#iv.on{display:block}
+#touch{display:none}
+body.touch #touch{display:block}
+#touch .tk{position:absolute;display:flex;gap:10px;pointer-events:auto}
+#touch button{font:600 13px system-ui,sans-serif;color:#fff;background:rgba(10,16,24,.66);border:1.5px solid rgba(255,255,255,.3);border-radius:18px;min-width:58px;height:58px;touch-action:none;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+#touch button.on{background:var(--ac);color:#1a0c04;border-color:var(--ac)}
+#touch button.sm{font-size:11px}
+#touch button.run{min-width:92px;height:92px;border-radius:50%;font-size:16px}
+#touch .lt{left:12px;bottom:14px}
+#touch .rt{right:12px;bottom:14px;align-items:flex-end}
+#touch .pc{right:12px;bottom:122px;flex-direction:column}
+#touch .pc button{min-width:46px;height:46px;border-radius:12px;font-size:18px}
+#touch .tp{right:12px;top:84px}
+#touch .tp button{min-width:42px;height:42px;border-radius:12px;font-size:16px}
+@media (max-width:760px),(max-height:520px){
+ #hud .tl{padding:5px 9px;left:8px;top:8px;gap:0 12px;grid-template-columns:repeat(3,auto)}#hud .tl b{font-size:15px}#hud .tl small{font-size:9px}
+ #hud .tr{right:8px;top:8px;padding:5px 9px;font-size:11px}#hud .tr .big{font-size:15px}
+ #hud .bl{left:8px;top:100px;bottom:auto;width:150px;padding:6px 8px}.bar{margin:2px 0}.bar .lb{font-size:9.5px}.bar .tk{height:5px}
+ #hud .bc{top:8px;bottom:auto;padding:3px 10px}#hud .bc canvas{display:none}#hud .br{display:none}
+ #iv{top:46px;font-size:12px}#toast{top:56px}
+}
+#toast{position:fixed;left:50%;top:92px;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;z-index:9;pointer-events:none}
+.tt{background:var(--glass);border:1px solid var(--line);padding:7px 14px;border-radius:10px;transition:opacity .5s,transform .5s;font-size:13.5px}
+.tt.warn{border-color:var(--ye);color:#ffe6b0}.tt.bad{border-color:var(--rd);color:#ffd0ce}.tt.good{border-color:var(--cy);color:#c8f6f1}
+.tt.out{opacity:0;transform:translateY(-8px)}
+</style>
+<div id="hud">
+  <div id="vig"></div>
+  <div class="tl glass">
+    <div><small>Süre</small><b id="h-time">0:00</b></div>
+    <div><small>Mesafe</small><b id="h-dist">0.00 km</b></div>
+    <div><small>Hız</small><b><span id="h-spd">0.0</span><span style="font-size:12px;color:var(--mut)"> km/sa</span></b></div>
+    <div><small>Tempo</small><b><span id="h-pace">--:--</span><span style="font-size:12px;color:var(--mut)"> /km</span></b></div>
+    <div><small>Kalp</small><b><span id="h-hr">60</span><span style="font-size:12px;color:var(--mut)"> bpm</span></b></div>
+    <div><small>Eğim</small><b id="h-grade">0%</b></div>
+  </div>
+  <div class="tr glass">
+    <div class="big" id="h-clock">07:00</div>
+    <div id="h-wx" style="color:var(--mut)"></div>
+    <div id="h-surf" style="color:var(--mut)"></div>
+  </div>
+  <div class="bl glass" id="h-bars"></div>
+  <div class="bc glass"><canvas id="prof" width="840" height="128"></canvas><span id="h-set">Tempo ayarı</span></div>
+  <div class="br glass">
+    <div>Kadans <b id="h-cad">0</b> spm · Efor <b id="h-eff">0</b>%</div>
+    <div>Jel <b id="h-gel">0</b> <kbd>G</kbd> · Su <b id="h-sip">0</b> <kbd>H</kbd> · Hız ×<b id="h-ts">1</b> <kbd>T</kbd></div>
+    <div><kbd>W</kbd> koş <kbd>S</kbd> dur <kbd>A</kbd><kbd>D</kbd> dön <kbd>Shift</kbd> sprint</div>
+    <div><kbd>↑</kbd><kbd>↓</kbd>/tekerlek tempo · <kbd>C</kbd> kamera · <kbd>Y</kbd> yol yardımı <b id="h-as">açık</b></div>
+    <div><kbd>X</kbd> tempo modu: <b id="h-mode">hız</b> · <kbd>P</kbd> duraklat · <kbd>M</kbd> ses</div>
+  </div>
+  <div id="touch">
+    <div class="tk lt"><button data-k="KeyA">◀</button><button data-k="KeyD">▶</button></div>
+    <div class="tk pc"><button data-k="ArrowUp" data-tap="1">＋</button><button data-k="ArrowDown" data-tap="1">－</button></div>
+    <div class="tk rt"><button data-k="KeyS" class="sm">DUR</button><button data-k="ShiftLeft" class="sm">SPRINT</button><button data-k="KeyW" data-toggle="1" class="run">KOŞ</button></div>
+    <div class="tk tp"><button data-k="KeyC" data-tap="1">📷</button><button data-k="KeyH" data-tap="1">💧</button><button data-k="KeyG" data-tap="1">⚡</button><button data-k="KeyT" data-tap="1">⏩</button><button data-k="KeyP" data-tap="1">⏸</button></div>
+  </div>
+  <div id="cue"></div>
+  <div id="iv" class="glass"></div>
+</div>
+<div id="toast"></div>
+
+<style>
+#ui{position:fixed;inset:0;z-index:20;display:none;overflow:auto;padding:20px;background:linear-gradient(180deg,rgba(5,8,12,.55),rgba(5,8,12,.78))}
+#ui.on{display:block}
+.card{background:var(--glass);border:1px solid var(--line);border-radius:16px;padding:16px 18px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.card h2{margin:0 0 6px;font-size:18px}.card h3{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);font-weight:600}
+.mut{color:var(--mut)}
+.center{max-width:560px;margin:7vh auto 0}
+.hub{max-width:1180px;margin:0 auto}
+.hub .head{display:flex;flex-wrap:wrap;gap:10px 24px;justify-content:space-between;align-items:center;margin-bottom:14px}
+.hub .head b{font-size:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+button.b{font:inherit;color:var(--tx);background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:12px;padding:10px 14px;cursor:pointer;text-align:left;width:100%;margin:0 0 8px;transition:background .15s,border-color .15s}
+button.b:hover:not(:disabled){background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.3)}
+button.b:disabled{opacity:.4;cursor:not-allowed}
+button.b small{display:block;color:var(--mut);font-size:12px;margin-top:1px}
+button.b.pri{background:var(--ac);border-color:var(--ac);color:#1a0c04;font-weight:650}
+button.b.pri small{color:rgba(26,12,4,.7)}
+button.b.pri:hover:not(:disabled){background:#ff9060}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 12px}
+.chip{font:inherit;color:var(--tx);background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:999px;padding:5px 13px;cursor:pointer}
+.chip.sel{background:var(--cy);border-color:var(--cy);color:#04211e;font-weight:650}
+.kv{display:flex;justify-content:space-between;font-size:13px;padding:2px 0}
+.kv span:first-child{color:var(--mut)}
+.log{font-size:12.5px;color:var(--mut);max-height:190px;overflow:auto}.log div{padding:3px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+.track{position:relative;height:38px;background:rgba(255,255,255,.1);border-radius:10px;margin:18px 0;overflow:hidden}
+.track .zone{position:absolute;top:0;bottom:0;background:rgba(67,211,198,.35);border-left:2px solid var(--cy);border-right:2px solid var(--cy)}
+.track .cur{position:absolute;top:0;bottom:0;width:6px;margin-left:-3px;background:var(--ac);border-radius:3px}
+.track .fillbar{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,#2b6cff,var(--ac))}
+.fb{height:24px;font-weight:650;text-align:center;color:var(--cy)}
+.mini{max-width:560px;margin:10vh auto 0;text-align:center}
+table.t{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13px}
+table.t td,table.t th{padding:3px 6px;text-align:left;border-bottom:1px solid rgba(255,255,255,.07)}
+.pos{color:var(--cy)}.neg{color:var(--rd)}
+</style>
+<div id="ui"></div>
+
+<script type="module">
+"use strict";
+/* ============================================================
+   KOŞU SİMÜLASYONU — saf WebGPU + WGSL, motor yok, asset yok.
+   Geometri, shader, ses, fizik, UI: hepsi kod.
+   ============================================================ */
+const $=s=>document.querySelector(s);
+const clamp=(x,a,b)=>x<a?a:x>b?b:x;
+const lerp=(a,b,t)=>a+(b-a)*t;
+const sstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
+const fmtT=s=>{s=Math.max(0,s);const m=Math.floor(s/60),ss=Math.floor(s%60);return m+':'+String(ss).padStart(2,'0')};
+const fmtPace=v=>v<0.3?'--:--':fmtT(1000/v);
+const clockStr=m=>String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(Math.floor(m%60)).padStart(2,'0');
+const mix3=(a,b,t)=>[lerp(a[0],b[0],t),lerp(a[1],b[1],t),lerp(a[2],b[2],t)];
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function showErr(msg){const e=$('#err');e.hidden=false;e.textContent=msg;console.error(msg)}
+
+/* ---------------- WGSL ---------------- */
+const WGSL=/* wgsl */`
+struct U {
+  vp: mat4x4f,
+  cam: vec4f,    // xyz konum, w zaman
+  right: vec4f,  // xyz, w tanHalfX
+  up: vec4f,     // xyz, w tanHalfY
+  fwd: vec4f,
+  sun: vec4f,    // xyz güneş yönü, w yağmur
+  sunCol: vec4f, // rgb, w ıslaklık
+  fog: vec4f,    // rgb, w yoğunluk
+  sky: vec4f,    // rgb tepe, w gündüz
+  wind: vec4f,   // x rüzgar x, y rüzgar z, z düşme hızı, w en/boy
+  scr: vec4f,    // piksel w,h
+};
+@group(0) @binding(0) var<uniform> u: U;
+
+fn hash21(p: vec2f) -> f32 {
+  var q = fract(p * vec2f(123.34, 456.21));
+  q += dot(q, q + 45.32);
+  return fract(q.x * q.y);
+}
+fn vnoise(p: vec2f) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let w = f * f * (3.0 - 2.0 * f);
+  let a = hash21(i);
+  let b = hash21(i + vec2f(1.0, 0.0));
+  let c = hash21(i + vec2f(0.0, 1.0));
+  let d = hash21(i + vec2f(1.0, 1.0));
+  return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
+}
+fn fbm(p: vec2f) -> f32 {
+  var s = 0.0;
+  var a = 0.5;
+  var q = p;
+  for (var i = 0; i < 4; i++) {
+    s += a * vnoise(q);
+    q = q * 2.03 + vec2f(17.1, 9.2);
+    a *= 0.5;
+  }
+  return s;
+}
+fn toneMap(c: vec3f) -> vec3f {
+  let m = vec3f(1.0) - exp(-c * 1.25);
+  return pow(clamp(m, vec3f(0.0), vec3f(1.0)), vec3f(1.0 / 2.2));
+}
+fn fogMix(col: vec3f, dist: f32) -> vec3f {
+  let f = 1.0 - exp(-dist * u.fog.w);
+  return mix(col, u.fog.xyz, clamp(f, 0.0, 1.0));
+}
+fn lightAmb(n: vec3f) -> vec3f {
+  let day = u.sky.w;
+  let hemi = mix(vec3f(0.10, 0.09, 0.08), u.sky.xyz * 0.55 + vec3f(0.12), n.y * 0.5 + 0.5);
+  return hemi * (0.30 + 0.70 * day) * (1.0 - 0.2 * u.sun.w);
+}
+fn ripples(p: vec2f, t: f32) -> vec2f {
+  let q = p / 1.6;
+  let ci = floor(q);
+  let f = fract(q);
+  let h = hash21(ci);
+  let h2 = hash21(ci + vec2f(17.3, 5.1));
+  let center = vec2f(0.25 + 0.5 * h, 0.25 + 0.5 * h2);
+  let ph = fract(t * 0.8 + h * 7.0);
+  let v = f - center;
+  let d = length(v);
+  let r = ph * 0.45;
+  let k = (d - r) * 16.0;
+  let w = exp(-k * k) * (1.0 - ph);
+  return normalize(v + vec2f(0.0001, 0.0)) * w;
+}
+
+/* ---- gökyüzü ---- */
+struct SOut { @builtin(position) pos: vec4f, @location(0) ndc: vec2f };
+@vertex fn vs_sky(@builtin(vertex_index) vi: u32) -> SOut {
+  let x = f32((vi << 1u) & 2u);
+  let y = f32(vi & 2u);
+  let p = vec2f(x, y) * 2.0 - 1.0;
+  var o: SOut;
+  o.pos = vec4f(p, 1.0, 1.0);
+  o.ndc = p;
+  return o;
+}
+@fragment fn fs_sky(i: SOut) -> @location(0) vec4f {
+  let dir = normalize(u.fwd.xyz + u.right.xyz * (i.ndc.x * u.right.w) + u.up.xyz * (i.ndc.y * u.up.w));
+  let rain = u.sun.w;
+  var col = mix(u.fog.xyz, u.sky.xyz, pow(max(dir.y, 0.0), 0.45));
+  let L = normalize(u.sun.xyz);
+  let s = max(dot(dir, L), 0.0);
+  col += u.sunCol.xyz * (pow(s, 900.0) * 6.0 + pow(s, 12.0) * 0.16) * (1.0 - rain * 0.85);
+  if (dir.y > 0.0) {
+    let p = dir.xz / (dir.y + 0.12) * 0.9 + vec2f(u.cam.w * 0.004, u.cam.w * 0.002);
+    let c = fbm(p * 1.3);
+    let cover = mix(0.52, 0.30, rain);
+    let cl = smoothstep(cover, cover + 0.25, c) * smoothstep(0.0, 0.25, dir.y);
+    let lit = 0.30 + 0.70 * u.sky.w;
+    let ccol = mix(vec3f(1.0) * lit, vec3f(0.34, 0.36, 0.40) * lit, rain);
+    col = mix(col, ccol * 0.9 + u.fog.xyz * 0.2, cl * (0.65 + 0.3 * rain));
+  }
+  return vec4f(toneMap(col), 1.0);
+}
+
+/* ---- arazi ---- */
+struct TOut { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) lu: f32 };
+@vertex fn vs_terrain(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) lu: f32) -> TOut {
+  var o: TOut;
+  o.pos = u.vp * vec4f(p, 1.0);
+  o.wp = p;
+  o.n = n;
+  o.lu = lu;
+  return o;
+}
+@fragment fn fs_terrain(i: TOut) -> @location(0) vec4f {
+  let wet = u.sunCol.w;
+  let au = abs(i.lu);
+  var n = normalize(i.n);
+  let nz = fbm(i.wp.xz * 0.35);
+  let nz2 = vnoise(i.wp.xz * 3.1);
+  var grass = mix(vec3f(0.07, 0.17, 0.04), vec3f(0.16, 0.30, 0.07), nz);
+  grass = grass * (0.85 + 0.3 * nz2);
+  let rock = vec3f(0.26, 0.24, 0.21) * (0.8 + 0.4 * nz);
+  let rockMix = 1.0 - smoothstep(0.62, 0.80, n.y);
+  var alb = mix(grass, rock, rockMix);
+  let gravel = vec3f(0.30, 0.27, 0.22) * (0.8 + 0.4 * nz2);
+  alb = mix(alb, gravel, (1.0 - smoothstep(4.6, 5.8, au)) * (1.0 - rockMix));
+  var asph = vec3f(0.085, 0.085, 0.09) * (0.85 + 0.3 * nz2);
+  let dash = step(fract(i.wp.z / 8.0), 0.45);
+  let centerLn = (1.0 - smoothstep(0.10, 0.15, au)) * dash;
+  let edgeLn = smoothstep(2.80, 2.86, au) * (1.0 - smoothstep(3.04, 3.10, au));
+  asph = mix(asph, vec3f(0.75, 0.70, 0.45), centerLn);
+  asph = mix(asph, vec3f(0.72, 0.72, 0.70), edgeLn);
+  let road = 1.0 - smoothstep(3.55, 3.80, au);
+  alb = mix(alb, asph, road);
+  alb = alb * mix(1.0, 0.58, wet);
+  let rip = ripples(i.wp.xz, u.cam.w) * wet * (0.4 + 0.6 * road);
+  n = normalize(n + vec3f(rip.x, 0.0, rip.y) * 0.45);
+  let L = normalize(u.sun.xyz);
+  let V = normalize(u.cam.xyz - i.wp);
+  let ndl = max(dot(n, L), 0.0);
+  let Hh = normalize(L + V);
+  let wetSurf = wet * mix(0.35, 1.0, road);
+  let spec = pow(max(dot(n, Hh), 0.0), mix(10.0, 90.0, wetSurf)) * mix(0.03, 0.40, wetSurf) * ndl;
+  let ndv = max(dot(n, V), 0.0);
+  let fres = (0.02 + 0.98 * pow(1.0 - ndv, 5.0)) * wetSurf;
+  let skyRefl = mix(u.fog.xyz, u.sky.xyz, 0.4);
+  var col = alb * (lightAmb(n) + u.sunCol.xyz * ndl * 1.1) + u.sunCol.xyz * spec + skyRefl * fres * 0.9;
+  col = fogMix(col, distance(u.cam.xyz, i.wp));
+  return vec4f(toneMap(col), 1.0);
+}
+
+/* ---- sahne nesneleri (ağaç, tabela, kemer, koşucu) ---- */
+struct POut { @builtin(position) pos: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) col: vec3f };
+@vertex fn vs_props(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) c: vec3f,
+                    @location(3) ip: vec4f, @location(4) it: vec4f) -> POut {
+  let co = cos(it.w);
+  let si = sin(it.w);
+  let q = vec3f(co * p.x + si * p.z, p.y, -si * p.x + co * p.z) * ip.w + ip.xyz;
+  let nn = vec3f(co * n.x + si * n.z, n.y, -si * n.x + co * n.z);
+  var o: POut;
+  o.pos = u.vp * vec4f(q, 1.0);
+  o.wp = q;
+  o.n = nn;
+  o.col = c * it.xyz;
+  return o;
+}
+@fragment fn fs_props(i: POut) -> @location(0) vec4f {
+  let n = normalize(i.n);
+  let L = normalize(u.sun.xyz);
+  let wet = u.sunCol.w;
+  let d = dot(n, L);
+  let lamb = mix(max(d, 0.0), (d * 0.5 + 0.5) * (d * 0.5 + 0.5), 0.35);
+  let alb = i.col * mix(1.0, 0.75, wet);
+  var col = alb * (lightAmb(n) + u.sunCol.xyz * lamb);
+  let V = normalize(u.cam.xyz - i.wp);
+  col += u.sunCol.xyz * pow(max(dot(n, normalize(L + V)), 0.0), 30.0) * 0.06 * wet;
+  col = fogMix(col, distance(u.cam.xyz, i.wp));
+  return vec4f(toneMap(col), 1.0);
+}
+
+/* ---- yağmur: tamamen GPU'da, buffer yok ---- */
+fn h1(n: u32) -> f32 {
+  var x = n * 747796405u + 2891336453u;
+  x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
+  x = (x >> 22u) ^ x;
+  return f32(x) / 4294967295.0;
+}
+struct ROut { @builtin(position) pos: vec4f, @location(0) a: f32 };
+@vertex fn vs_rain(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> ROut {
+  var corners = array<u32, 6>(0u, 1u, 2u, 2u, 1u, 3u);
+  let cid = corners[vi];
+  let B = vec3f(34.0, 24.0, 34.0);
+  let seed = vec3f(h1(ii * 3u + 11u), h1(ii * 3u + 12u), h1(ii * 3u + 13u));
+  let vel = vec3f(u.wind.x, -u.wind.z, u.wind.y);
+  let t = u.cam.w;
+  let local = fract((seed * B + vel * t - u.cam.xyz) / B) * B - B * 0.5;
+  let head = u.cam.xyz + local;
+  let tail = head - normalize(vel) * (0.55 + 0.7 * h1(ii + 7u));
+  let c0 = u.vp * vec4f(head, 1.0);
+  let c1 = u.vp * vec4f(tail, 1.0);
+  var o: ROut;
+  if (c0.w < 0.1 || c1.w < 0.1) {
+    o.pos = vec4f(2.0, 2.0, 2.0, 1.0);
+    o.a = 0.0;
+    return o;
+  }
+  let asp = u.wind.w;
+  let a2 = c0.xy / c0.w;
+  let b2 = c1.xy / c1.w;
+  var d = b2 - a2;
+  d.x = d.x * asp;
+  let dl = length(d);
+  var n2 = vec2f(0.0, 1.0);
+  if (dl > 0.00001) { n2 = vec2f(-d.y, d.x) / dl; }
+  n2.x = n2.x / asp;
+  let isHead = cid < 2u;
+  let side = select(1.0, -1.0, (cid % 2u) == 0u);
+  let base = select(c1, c0, isHead);
+  let off = n2 * side * (1.5 / u.scr.y);
+  o.pos = vec4f(base.xy + off * base.w, base.z, base.w);
+  let fade = 1.0 - clamp(length(local.xz) / 17.0, 0.0, 1.0);
+  o.a = (0.16 + 0.34 * h1(ii + 3u)) * fade * select(0.6, 1.0, isHead);
+  return o;
+}
+@fragment fn fs_rain(i: ROut) -> @location(0) vec4f {
+  let c = vec3f(0.78, 0.85, 0.96) * (0.30 + 0.70 * u.sky.w);
+  return vec4f(c, i.a);
+}
+`;
+
+/* ---------------- Matematik ---------------- */
+const M4={
+  mul(a,b){const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+r]*b[c*4+k];o[c*4+r]=s}return o},
+  ident(){const m=new Float32Array(16);m[0]=m[5]=m[10]=m[15]=1;return m},
+  T(x,y,z){const m=M4.ident();m[12]=x;m[13]=y;m[14]=z;return m},
+  Rx(a){const m=M4.ident(),c=Math.cos(a),s=Math.sin(a);m[5]=c;m[6]=s;m[9]=-s;m[10]=c;return m},
+  Ry(a){const m=M4.ident(),c=Math.cos(a),s=Math.sin(a);m[0]=c;m[2]=-s;m[8]=s;m[10]=c;return m},
+  persp(fy,asp,n,f){const t=1/Math.tan(fy/2),o=new Float32Array(16);o[0]=t/asp;o[5]=t;o[10]=f/(n-f);o[11]=-1;o[14]=n*f/(n-f);return o},
+  look(e,c,up){
+    let f=[c[0]-e[0],c[1]-e[1],c[2]-e[2]];let l=Math.hypot(...f);f=f.map(x=>x/l);
+    let s=[f[1]*up[2]-f[2]*up[1],f[2]*up[0]-f[0]*up[2],f[0]*up[1]-f[1]*up[0]];l=Math.hypot(...s);s=s.map(x=>x/l);
+    const u=[s[1]*f[2]-s[2]*f[1],s[2]*f[0]-s[0]*f[2],s[0]*f[1]-s[1]*f[0]];
+    const d=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+    return new Float32Array([s[0],u[0],-f[0],0, s[1],u[1],-f[1],0, s[2],u[2],-f[2],0, -d(s,e),-d(u,e),d(f,e),1]);
+  }
+};
+
+/* ---------------- Dünya (CPU tarafı: fizik + mesh) ---------------- */
+const D_MAX=10400,D_MIN=-100,ROW=3,COLS=71,HALFW=70,START_D=6;
+const hash2=(i,j)=>{let h=Math.imul(i,374761393)+Math.imul(j,668265263)|0;h=Math.imul(h^h>>>13,1274126177);h^=h>>>16;return(h>>>0)/4294967296};
+function vn(x,y){const i=Math.floor(x),j=Math.floor(y),fx=x-i,fy=y-j,u=fx*fx*(3-2*fx),v=fy*fy*(3-2*fy);const a=hash2(i,j),b=hash2(i+1,j),c=hash2(i,j+1),d=hash2(i+1,j+1);return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v}
+const xc=z=>{const d=-z;return 22*Math.sin(d*0.0035)+9*Math.sin(d*0.0105+1.3)+3*Math.sin(d*0.03)};
+const dxc=z=>{const d=-z;return 22*0.0035*Math.cos(d*0.0035)+9*0.0105*Math.cos(d*0.0105+1.3)+3*0.03*Math.cos(d*0.03)};
+const elev=d=>4.2*Math.sin(d*0.0042)+1.8*Math.sin(d*0.011+0.8)+0.6*Math.sin(d*0.029+2.0);
+const tangentYaw=z=>Math.atan2(-dxc(z),1);
+function heightU(u,z){
+  const d=-z,au=Math.abs(u),x=xc(z)+u;
+  let y=elev(d);
+  const off=sstep(7,34,au);
+  y+=off*((vn(x*0.017,z*0.017)-0.5)*28+(vn(x*0.06,z*0.06)-0.5)*5);
+  y+=Math.max(0,au-36)*0.22;
+  y+=Math.max(0,d-10150)*0.12;
+  y-=0.3*sstep(3.8,5,au)*(1-sstep(5,8,au));
+  if(au<3.7)y+=0.05*(1-au/3.7);
+  return y;
+}
+const H=(x,z)=>heightU(x-xc(z),z);
+// merkez çizgisi yay uzunluğu tablosu (s <-> d)
+const S_N=Math.ceil(D_MAX-D_MIN)+2,sTab=new Float64Array(S_N);
+{let s=0;for(let k=0;k<S_N;k++){sTab[k]=s;const d=D_MIN+k;const dx=xc(-(d+1))-xc(-d);s+=Math.hypot(dx,1)}}
+const sOfD=d=>{const f=clamp(d-D_MIN,0,S_N-1.001),k=Math.floor(f);return sTab[k]+(sTab[k+1]-sTab[k])*(f-k)};
+const dOfS=s=>{let lo=0,hi=S_N-1;while(hi-lo>1){const m=(lo+hi)>>1;if(sTab[m]<=s)lo=m;else hi=m}return D_MIN+lo+(s-sTab[lo])/(sTab[lo+1]-sTab[lo])};
+const S0=sOfD(START_D);
+function envAt(x,z,yaw){
+  const u=x-xc(z),y=H(x,z),fx=-Math.sin(yaw),fz=-Math.cos(yaw);
+  const g=(H(x+fx*2,z+fz*2)-H(x-fx*2,z-fz*2))/4,au=Math.abs(u);
+  return{u,y,g,surf:au<3.7?0:au<5.8?1:2};
+}
+function buildTerrain(){
+  const nRows=Math.ceil((D_MAX-D_MIN)/ROW)+1,verts=new Float32Array(nRows*COLS*7);let o=0;const e=1.2;
+  for(let r=0;r<nRows;r++){
+    const z=-(D_MIN+r*ROW),cx=xc(z);
+    for(let c=0;c<COLS;c++){
+      const u=-HALFW+c*2,x=cx+u,y=H(x,z);
+      const nx=(H(x-e,z)-H(x+e,z))/(2*e),nz=(H(x,z-e)-H(x,z+e))/(2*e),il=1/Math.hypot(nx,1,nz);
+      verts[o++]=x;verts[o++]=y;verts[o++]=z;verts[o++]=nx*il;verts[o++]=il;verts[o++]=nz*il;verts[o++]=u;
+    }
+  }
+  const idx=new Uint32Array((nRows-1)*(COLS-1)*6);let k=0;
+  for(let r=0;r<nRows-1;r++)for(let c=0;c<COLS-1;c++){const i0=r*COLS+c;idx[k++]=i0;idx[k++]=i0+COLS;idx[k++]=i0+1;idx[k++]=i0+1;idx[k++]=i0+COLS;idx[k++]=i0+COLS+1}
+  return{verts,idx,nRows};
+}
+
+/* ---------------- Mesh üretimi ---------------- */
+const FACE_UNIT=[];
+for(const n of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]){
+  const t1=n[0]?[0,1,0]:n[1]?[0,0,1]:[1,0,0];
+  const t2=[n[1]*t1[2]-n[2]*t1[1],n[2]*t1[0]-n[0]*t1[2],n[0]*t1[1]-n[1]*t1[0]];
+  FACE_UNIT.push({n,c:[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>[0,1,2].map(i=>n[i]+a*t1[i]+b*t2[i]))});
+}
+class MB{
+  constructor(){this.v=[];this.i=[]}
+  add(p,n,c){this.v.push(p[0],p[1],p[2],n[0],n[1],n[2],c[0],c[1],c[2]);return this.v.length/9-1}
+  box(cx,cy,cz,hx,hy,hz,c){for(const f of FACE_UNIT){const b=this.v.length/9;for(const k of f.c)this.add([cx+k[0]*hx,cy+k[1]*hy,cz+k[2]*hz],f.n,c);this.i.push(b,b+1,b+2,b,b+2,b+3)}}
+  cone(cx,y0,cz,r,h,seg,c0,c1){const nl=Math.hypot(h,r),nn=a=>[Math.cos(a)*h/nl,r/nl,Math.sin(a)*h/nl];
+    for(let j=0;j<seg;j++){const a0=j/seg*6.2832,a1=(j+1)/seg*6.2832,am=(a0+a1)/2;
+      const i0=this.add([cx+Math.cos(a0)*r,y0,cz+Math.sin(a0)*r],nn(a0),c0),i1=this.add([cx+Math.cos(a1)*r,y0,cz+Math.sin(a1)*r],nn(a1),c0),i2=this.add([cx,y0+h,cz],nn(am),c1);
+      this.i.push(i0,i1,i2)}}
+  ell(cx,cy,cz,rx,ry,rz,seg,rings,c0,c1){const b=this.v.length/9;
+    for(let a=0;a<=rings;a++){const th=a/rings*Math.PI;for(let j=0;j<=seg;j++){const ph=j/seg*6.2832,nx=Math.sin(th)*Math.cos(ph),ny=Math.cos(th),nz=Math.sin(th)*Math.sin(ph),t=ny*0.5+0.5;
+      this.add([cx+nx*rx,cy+ny*ry,cz+nz*rz],[nx,ny,nz],mix3(c0,c1,t))}}
+    for(let a=0;a<rings;a++)for(let j=0;j<seg;j++){const p=b+a*(seg+1)+j;this.i.push(p,p+seg+1,p+1,p+1,p+seg+1,p+seg+2)}}
+  get(){return{v:new Float32Array(this.v),i:new Uint32Array(this.i)}}
+}
+function meshPine(){const m=new MB();m.box(0,1.0,0,0.17,1.0,0.17,[0.28,0.18,0.10]);
+  m.cone(0,1.2,0,2.1,3.0,9,[0.05,0.20,0.08],[0.09,0.30,0.12]);m.cone(0,2.8,0,1.65,2.7,9,[0.06,0.23,0.09],[0.11,0.34,0.13]);m.cone(0,4.2,0,1.1,2.3,9,[0.08,0.27,0.10],[0.14,0.40,0.15]);return m.get()}
+function meshRound(){const m=new MB();m.box(0,1.3,0,0.2,1.3,0.2,[0.30,0.20,0.11]);
+  m.ell(0,3.9,0,2.3,2.0,2.3,9,6,[0.07,0.22,0.07],[0.20,0.42,0.14]);m.ell(1.1,3.3,0.6,1.5,1.3,1.5,8,5,[0.08,0.24,0.07],[0.22,0.44,0.14]);m.ell(-1.0,3.4,-0.7,1.4,1.2,1.4,8,5,[0.08,0.24,0.07],[0.20,0.40,0.13]);return m.get()}
+function meshMarker(){const m=new MB();m.box(0,0.9,0,0.05,0.9,0.05,[0.75,0.75,0.75]);m.box(0,1.65,0,0.40,0.30,0.03,[1,1,1]);return m.get()}
+function meshArch(){const m=new MB();m.box(-4.6,2.6,0,0.25,2.6,0.25,[0.85,0.85,0.85]);m.box(4.6,2.6,0,0.25,2.6,0.25,[0.85,0.85,0.85]);
+  for(let k=0;k<12;k++)m.box(-4.85+0.404+k*0.808,5.25,0,0.404,0.42,0.18,k%2?[0.08,0.08,0.08]:[1,1,1]);return m.get()}
+// koşucu: her karede CPU'da yeniden kurulan dinamik mesh
+const MAX_BOX=14;
+function putBox(arr,o,Mx,cx,cy,cz,hx,hy,hz,col){
+  for(const f of FACE_UNIT){
+    const nx=Mx[0]*f.n[0]+Mx[4]*f.n[1]+Mx[8]*f.n[2],ny=Mx[1]*f.n[0]+Mx[5]*f.n[1]+Mx[9]*f.n[2],nz=Mx[2]*f.n[0]+Mx[6]*f.n[1]+Mx[10]*f.n[2];
+    for(const k of f.c){
+      const px=cx+k[0]*hx,py=cy+k[1]*hy,pz=cz+k[2]*hz;
+      arr[o++]=Mx[0]*px+Mx[4]*py+Mx[8]*pz+Mx[12];arr[o++]=Mx[1]*px+Mx[5]*py+Mx[9]*pz+Mx[13];arr[o++]=Mx[2]*px+Mx[6]*py+Mx[10]*pz+Mx[14];
+      arr[o++]=nx;arr[o++]=ny;arr[o++]=nz;arr[o++]=col[0];arr[o++]=col[1];arr[o++]=col[2];
+    }
+  }
+  return o;
+}
+
+/* ---------------- Oyun durumu ---------------- */
+const GCAP=150; // oyunlaştırılmış glikojen kapasitesi (g)
+const SK='kosu-sim-webgpu-v1';
+const defaultP=()=>({day:1,clock:7*60,weight:70,base:20,strength:20,speed:20,flex:25,stab:20,soreness:0,gly:0.78,hydro:0.9,
+  queue:[],kcalIn:0,kcalOut:0,prot:0,gels:3,sips:4,injuryDays:0,warmUntil:0,warm0:0,staticUntil:0,log:[],pb:0,races:0,points:0,pace:3.1,ranToday:false});
+let P=defaultP();
+const csOf=()=>(3.0+0.020*P.base+0.004*P.strength+0.001*P.stab)*(1-0.006*(P.weight-70));
+const dmaxOf=()=>80+1.0*P.speed+0.25*P.base;
+const save=()=>{try{localStorage.setItem(SK,JSON.stringify(P))}catch(e){}};
+const loadSave=()=>{try{const s=localStorage.getItem(SK);if(s){P=Object.assign(defaultP(),JSON.parse(s));return true}}catch(e){}return false};
+const logMsg=t=>{P.log.unshift(clockStr(P.clock)+' · '+t);P.log.length=Math.min(P.log.length,30)};
+const stomachLoad=()=>P.queue.reduce((a,e)=>a+e.k*e.rem*e.hv,0);
+
+// hava
+function dayWx(day){const r=mulberry32(day*9973+7),season=Math.sin(day/21*Math.PI*2)*5,tmax=clamp(17+season+(r()-0.5)*14,4,36),tmin=tmax-6-r()*5,rainy=r()<0.42;
+  return{tmax,tmin,peak:rainy?0.35+r()*0.65:0,start:7+r()*12,dur:1+r()*4,wind:1+r()*7,wdir:r()*Math.PI*2}}
+function wxAt(day,hour,ov){
+  const w=dayWx(day),f=0.5+0.5*Math.cos((hour-15)/24*Math.PI*2);
+  let temp=w.tmin+(w.tmax-w.tmin)*f,rain=w.peak*sstep(w.start-0.4,w.start+0.4,hour)*(1-sstep(w.start+w.dur-0.5,w.start+w.dur+0.5,hour)),wind=w.wind*(1+0.6*rain);
+  if(ov==='rain'){rain=Math.max(rain,0.85);temp=Math.min(temp,13);wind=Math.max(wind,5)}
+  if(ov==='clear')rain=0;
+  if(ov==='hot'){rain=0;temp=Math.max(temp,31)}
+  return{temp,rain,wind,wdir:w.wdir};
+}
+const W={temp:15,rain:0,wet:0,wind:2,wdir:0,ov:'auto'};
+function updateWeather(dt,hardSet){
+  const hour=(P.clock+(R.on?R.t/60:0))/60,tg=wxAt(P.day,hour,W.ov);
+  W.temp=tg.temp;W.wind=tg.wind;W.wdir=tg.wdir;
+  if(hardSet){W.rain=tg.rain}else W.rain+=(tg.rain-W.rain)*Math.min(1,dt*0.25);
+  if(W.rain>0.05)W.wet=Math.min(1,W.wet+W.rain*dt/50);else W.wet=Math.max(0,W.wet-dt/500);
+}
+
+// koşu durumu
+const R={on:false,paused:false,fin:false,t:0,cd:0,goal:2000,x:0,z:0,yaw:0,pitch:0,v:0,pace:3,dist:0,cam:'fps',ts:1,assist:true,effort:false,
+  gait:0,lastStep:0,lastSteer:-9,drinkT:0,gelT:0,ph:null,csNow:3,dmaxNow:100,cm:1,env:null,fatigue:0,ratio:0,stomach:0,interval:false,race:false,
+  splits:[],zE:0,zT:0,zH:0,climb:0,ecc:0,hrSum:0,hrMax:0,shake:0,flags:{},msgT:{},eyeY:0};
+const keys={};
+const CAM={eye:[0,0,0],init:false};
+
+/* ---------------- Ses (WebAudio, prosedürel) ---------------- */
+const Aud={ctx:null,muted:false,
+  init(){try{const C=new (window.AudioContext||window.webkitAudioContext)();this.ctx=C;const len=C.sampleRate*2,buf=C.createBuffer(1,len,C.sampleRate),d=buf.getChannelData(0);for(let i=0;i<len;i++)d[i]=Math.random()*2-1;this.noise=buf;
+    const mk=(type,f,q)=>{const s=C.createBufferSource();s.buffer=buf;s.loop=true;const fl=C.createBiquadFilter();fl.type=type;fl.frequency.value=f;fl.Q.value=q;const g=C.createGain();g.gain.value=0;s.connect(fl);fl.connect(g);g.connect(C.destination);s.start();return{g,fl}};
+    this.rain=mk('bandpass',3200,0.6);this.wind=mk('lowpass',480,0.5);this.breath=mk('bandpass',1100,0.9)}catch(e){this.ctx=null}},
+  resume(){if(this.ctx&&this.ctx.state==='suspended')this.ctx.resume().catch(()=>{})},
+  set(n,v,tc){if(this.ctx&&n)n.g.gain.setTargetAtTime(this.muted?0:v,this.ctx.currentTime,tc||0.12)},
+  step(vol,cut){if(!this.ctx||this.muted)return;const C=this.ctx,s=C.createBufferSource();s.buffer=this.noise;const f=C.createBiquadFilter();f.type='lowpass';f.frequency.value=cut;const g=C.createGain(),t=C.currentTime;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.0005,t+0.09);s.connect(f);f.connect(g);g.connect(C.destination);s.start(t,Math.random()*1.5,0.12)}
+};
+
+/* ---------------- Yardımcı UI ---------------- */
+const E={};
+const setT=(id,t)=>{const e=E[id]||(E[id]=document.getElementById(id));if(e&&e.textContent!==t)e.textContent=t};
+const setW=(id,p)=>{const e=E[id]||(E[id]=document.getElementById(id));if(e)e.style.width=clamp(p,0,100).toFixed(1)+'%'};
+function toast(t,kind){const box=$('#toast'),el=document.createElement('div');el.className='tt '+(kind||'');el.textContent=t;box.appendChild(el);setTimeout(()=>el.classList.add('out'),3600);setTimeout(()=>el.remove(),4200);while(box.children.length>4)box.firstChild.remove()}
+const once=(k,t,kind,cool)=>{const n=R.t;if(R.msgT[k]!==undefined&&n-R.msgT[k]<(cool||90))return;R.msgT[k]=n;toast(t,kind)};
+const UI={el:$('#ui'),html(h){this.el.innerHTML=h;this.el.classList.add('on')},hide(){this.el.classList.remove('on');this.el.innerHTML=''}};
+const bars=[['gly','Enerji (glikojen)','#f5b83d'],['dp','Kondisyon (D′ rezervi)','#43d3c6'],['fat','Yorgunluk','#ef5350'],['hyd','Su dengesi','#4aa3ff'],['tmp','Vücut ısısı','#ff8a50']];
+$('#h-bars').innerHTML=bars.map(([id,l,c])=>`<div class="bar"><div class="lb"><span>${l}</span><span id="b-${id}-v"></span></div><div class="tk"><div class="fl" id="b-${id}" style="background:${c}"></div></div></div>`).join('');
+
+/* ---------------- Beslenme verisi ---------------- */
+const FOODS=[
+ {n:'Yulaf, muz ve bal',e:'🥣',k:520,c:95,p:14,dur:75,hv:1,d:'Klasik kahvaltı. Koşudan en az 2 saat önce.'},
+ {n:'Menemen + ekmek',e:'🍳',k:580,c:48,p:24,dur:130,hv:1.3,d:'Yağlı: yavaş sindirilir, mide ağırlaşır.'},
+ {n:'Tavuklu makarna',e:'🍝',k:780,c:118,p:42,dur:120,hv:1.1,d:'Uzun koşu öncesi karbonhidrat deposu.'},
+ {n:'Pilav + ızgara tavuk',e:'🍚',k:700,c:92,p:46,dur:110,hv:1,d:'Dengeli ana öğün.'},
+ {n:'Mercimek çorbası',e:'🍲',k:260,c:38,p:15,dur:60,hv:0.9,d:'Hafif ve doyurucu.'},
+ {n:'Izgara köfte + salata',e:'🥗',k:650,c:22,p:50,dur:160,hv:1.5,d:'Protein yüksek ama ağır; koşudan uzak tut.'},
+ {n:'Muz',e:'🍌',k:105,c:27,p:1,dur:30,hv:0.5,d:'Koşudan 30–60 dk önce hızlı enerji.'},
+ {n:'Yoğurt + ceviz',e:'🥛',k:260,c:14,p:16,dur:90,hv:1,d:'Toparlanma atıştırmalığı.'},
+ {n:'Protein shake',e:'🥤',k:220,c:12,p:35,dur:45,hv:0.7,d:'Antrenman sonrası kas onarımı.'},
+ {n:'Baklava (3 dilim)',e:'🍯',k:450,c:58,p:6,dur:60,hv:1.2,d:'Şeker yükler ama midede ağırlık yapar.'}
+];
+
+/* ---------------- Meta oyun mantığı ---------------- */
+function digest(min){
+  for(const e of P.queue){const rel=Math.min(e.rem,min/e.dur);e.rem-=rel;P.gly=Math.min(1,P.gly+e.c*rel*0.9/GCAP)}
+  P.queue=P.queue.filter(e=>e.rem>0.002);
+}
+function advance(min){
+  let left=min;
+  while(left>0){const d=Math.min(left,10);left-=d;digest(d);P.clock+=d;P.hydro=Math.max(0.15,P.hydro-0.0004*d);P.gly=Math.max(0.04,P.gly-0.0002*d);P.soreness=Math.max(0,P.soreness-0.0004*d)}
+  const t=wxAt(P.day,P.clock/60,null);if(t.rain>0.05)W.wet=Math.max(W.wet,0.6);else W.wet*=Math.exp(-min/12);
+  if(P.clock>=1440)sleepNow(true);
+}
+function sleepNow(forced){
+  const hrs=Math.max(0,(1860-P.clock)/60),heavy=stomachLoad()>400?0.2:0;
+  const q=clamp((hrs-4.5)/3.2,0,1)*(1-heavy);
+  digest(hrs*60);
+  const pf=clamp(P.prot/(1.5*P.weight),0.35,1.1),rec=0.55*q*pf;
+  P.soreness=Math.max(0,P.soreness-rec);
+  const bal=P.kcalIn-(1900+P.kcalOut);P.weight=clamp(P.weight+bal/7700*0.5,55,95);
+  if(!P.ranToday)P.base=Math.max(0,P.base-0.12);
+  const sum=`Gün ${P.day} bitti: uyku ${hrs.toFixed(1)} sa, toparlanma ${Math.round(rec*100)} puan, kilo ${P.weight.toFixed(1)} kg.`;
+  P.day++;P.clock=7*60;P.kcalIn=0;P.kcalOut=0;P.prot=0;P.gels=Math.min(5,P.gels+1);P.sips=4;P.hydro=Math.max(P.hydro,0.8);P.gly=Math.max(0.05,P.gly-0.05);
+  P.injuryDays=Math.max(0,P.injuryDays-1);P.ranToday=false;P.warmUntil=0;
+  logMsg(sum);save();showHub();toast(sum+(forced?' (Gece yarısını geçtin, uyku kalitesi düştü)':''),'good');
+}
+
+/* ---------------- Ekranlar ---------------- */
+function bar(l,p,c,note){return`<div class="bar"><div class="lb"><span>${l}</span><span>${note||Math.round(p)+'%'}</span></div><div class="tk"><div class="fl" style="width:${clamp(p,0,100)}%;background:${c}"></div></div></div>`}
+function showTitle(){
+  const has=!!localStorage_has();
+  UI.html(`<div class="card center"><h2 style="font-size:26px">Koşu Simülasyonu</h2>
+  <p class="mut">Saf WebGPU. Motor yok, asset yok. Koşu fiziği (kritik hız / D′ modeli), eğim, yağmur, yorgunluk, glikojen, ısı, su ve bir de koşu dışı yaşam: antrenman, esneme, beslenme, uyku.</p>
+  <p class="mut" style="font-size:13px">Klavye + fare ya da dokunmatik ekran. Telefonda yatay tut; WebGPU için güncel Chrome (Android) veya Safari 26 (iOS) gerekir. Uygulama içi önizleme WebGPU'yu desteklemiyorsa sayfayı tarayıcıda aç.</p>
+  ${has?`<button class="b pri" data-act="cont">Devam et<small>Kayıtlı oyundan sürdür</small></button><button class="b" data-act="new">Yeni oyun</button>`:`<button class="b pri" data-act="new">Başla</button>`}</div>`);
+}
+function localStorage_has(){try{return localStorage.getItem(SK)}catch(e){return null}}
+function showHub(){
+  R.on=false;$('#hud').classList.remove('on');UI.mode='hub';
+  {const z0=-START_D;R.x=xc(z0);R.z=z0;R.yaw=tangentYaw(z0);R.v=0;R.fatigue=0;R.env=envAt(R.x,R.z,R.yaw);R.ph=R.ph||{breathPh:0};}
+  const w=dayWx(P.day),cs=csOf(),late=P.clock>=21.5*60,inj=P.injuryDays>0,race=P.day%7===0;
+  const wnow=wxAt(P.day,P.clock/60,null);
+  const rainTxt=w.peak>0?`${clockStr(w.start*60)}–${clockStr((w.start+w.dur)*60)} arası yağmur (%${Math.round(w.peak*100)})`:'yağmur yok';
+  UI.html(`<div class="hub"><div class="card head"><div><b>Gün ${P.day}</b> · ${clockStr(P.clock)}${race?' · <span style="color:var(--ac)">🏁 Yarış günü</span>':''}</div>
+   <div class="mut">Şimdi ${wnow.temp.toFixed(0)}°C · rüzgar ${wnow.wind.toFixed(0)} m/s · Gün: ${w.tmin.toFixed(0)}–${w.tmax.toFixed(0)}°C, ${rainTxt}</div>
+   <div class="mut">Puan <b style="color:var(--tx)">${P.points}</b> · 5K rekor <b style="color:var(--tx)">${P.pb?fmtT(P.pb):'—'}</b></div></div>
+  <div class="grid">
+   <div class="card"><h3>Durum</h3>
+    ${bar('Aerobik taban',P.base,'#43d3c6',P.base.toFixed(1))}${bar('Hız / anaerobik',P.speed,'#ff7a3d',P.speed.toFixed(1))}${bar('Kuvvet',P.strength,'#c49bff',P.strength.toFixed(1))}
+    ${bar('Esneklik',P.flex,'#7bd88f',P.flex.toFixed(1))}${bar('Denge / core',P.stab,'#9fc5ff',P.stab.toFixed(1))}
+    ${bar('Kas ağrısı',P.soreness*100,'#ef5350')}${bar('Glikojen',P.gly*100,'#f5b83d')}${bar('Hidrasyon',P.hydro*100,'#4aa3ff')}
+    <div class="kv"><span>Kritik hız (eşik)</span><span>${fmtPace(cs)} /km</span></div>
+    <div class="kv"><span>D′ (hızlı bölüm rezervi)</span><span>${Math.round(dmaxOf())} m</span></div>
+    <div class="kv"><span>Mide</span><span>${Math.round(stomachLoad())} kcal</span></div>
+    <div class="kv"><span>Kilo</span><span>${P.weight.toFixed(1)} kg</span></div>
+    <div class="kv"><span>Sakatlık</span><span class="${inj?'neg':''}">${inj?P.injuryDays+' gün':'yok'}</span></div></div>
+   <div class="card"><h3>Ne yapacaksın?</h3>
+    <button class="b pri" data-act="rundlg" ${late?'disabled':''}>🏃 Koşuya çık<small>3B koşu: FPS veya 3. şahıs · ısınmayı ve karnını unutma</small></button>
+    ${race?`<button class="b" data-act="race" ${P.clock>17*60?'disabled':''}>🏁 Haftalık yarışa katıl (5K)<small>Saat 10:00 · rekor ve puan</small></button>`:''}
+    <button class="b" data-act="gym">🏋️ Antrenman salonu<small>Kuvvet, pliometrik, core · zamanlama oyunu</small></button>
+    <button class="b" data-act="stretch">🧘 Esneme ve ısınma<small>Dinamik, statik, foam roller · basılı tutma oyunu</small></button>
+    <button class="b" data-act="eat">🍽️ Yemek<small>Öğünler glikojeni ve mideyi etkiler</small></button>
+    <button class="b" data-act="drink" ${P.hydro>0.95?'disabled':''}>💧 Su iç<small>+%20 hidrasyon · 3 dk</small></button>
+    <button class="b" data-act="rest">🛋️ 1 saat dinlen<small>Ağrı azalır, mide boşalır</small></button>
+    <button class="b" data-act="sleep" ${P.clock<19*60?'disabled':''}>😴 Uyu ve günü bitir<small>19:00'dan sonra · uyku süresi ve protein toparlanmayı belirler</small></button></div>
+   <div class="card"><h3>Günlük</h3><div class="log">${P.log.length?P.log.map(l=>`<div>${l}</div>`).join(''):'<div>Henüz kayıt yok.</div>'}</div>
+    <p class="mut" style="font-size:12.5px;margin-top:10px">İpucu: statik esnemeyi koşudan hemen önce yapma, eşik hızını düşürür. Dinamik ısınma sakatlık riskini azaltır. Yağmurlu havada yokuş aşağı sprint kaydırır.</p></div>
+  </div></div>`);
+}
+const RD={goal:2,cam:'fps',ov:'auto',interval:false,ts:1};
+function chips(k,opts){return`<div class="row">${opts.map(([v,l])=>`<button class="chip ${RD[k]===v?'sel':''}" data-act="rd" data-k="${k}" data-v="${v}">${l}</button>`).join('')}</div>`}
+function showRunDlg(){
+  const st=stomachLoad(),wnow=wxAt(P.day,P.clock/60,RD.ov==='auto'?null:RD.ov);
+  const warm=P.clock<P.warmUntil;
+  UI.html(`<div class="card center"><h2>Koşu ayarları</h2>
+   <h3>Hedef mesafe</h3>${chips('goal',[[1,'1 km'],[2,'2 km'],[5,'5 km'],[10,'10 km']])}
+   <h3>Kamera</h3>${chips('cam',[['fps','FPS (birinci şahıs)'],['tps','3. şahıs']])}
+   <h3>Hava</h3>${chips('ov',[['auto','Gerçek tahmin'],['rain','Yağmurlu'],['clear','Açık'],['hot','Sıcak']])}
+   <h3>Zaman hızı</h3>${chips('ts',[[1,'×1 (gerçek)'],[2,'×2'],[3,'×3']])}
+   <h3>İnterval koçu</h3>${chips('interval',[[false,'Kapalı'],[true,'400 m hızlı / 400 m yavaş']])}
+   <div class="kv"><span>Hava</span><span>${wnow.temp.toFixed(0)}°C · yağmur %${Math.round(wnow.rain*100)} · rüzgar ${wnow.wind.toFixed(0)} m/s</span></div>
+   <div class="kv"><span>Mide</span><span class="${st>350?'neg':''}">${Math.round(st)} kcal ${st>350?'(yan ağrısı riski!)':''}</span></div>
+   <div class="kv"><span>Glikojen / su</span><span>%${Math.round(P.gly*100)} / %${Math.round(P.hydro*100)}</span></div>
+   <div class="kv"><span>Isınma</span><span class="${warm?'pos':''}">${warm?'yapıldı':'yok (ilk dakikalar riskli)'}</span></div>
+   <div class="kv"><span>Ağrı / sakatlık</span><span>%${Math.round(P.soreness*100)} / ${P.injuryDays>0?P.injuryDays+' gün':'yok'}</span></div>
+   <div style="height:10px"></div>
+   <button class="b pri" data-act="go">Başlat<small>Kontroller koşu ekranında sağ altta</small></button>
+   <button class="b" data-act="hub">Geri</button></div>`);
+}
+function showEat(){
+  UI.html(`<div class="card center" style="max-width:760px"><h2>Yemek</h2><p class="mut">Mide: ${Math.round(stomachLoad())} kcal · Günlük alınan: ${P.kcalIn} kcal · Protein: ${Math.round(P.prot)} g · Her yemek 20 dk sürer.</p>
+   ${FOODS.map((f,i)=>`<button class="b" data-act="food" data-i="${i}">${f.e} ${f.n} <span class="mut">· ${f.k} kcal · K${f.c} P${f.p}</span><small>${f.d}</small></button>`).join('')}
+   <button class="b" data-act="gelbag" ${P.gels>=5?'disabled':''}>⚡ Enerji jeli çantaya koy (${P.gels}/5)<small>Koşu sırasında G tuşuyla: 25 g karbonhidrat</small></button>
+   <button class="b" data-act="hub">Geri</button></div>`);
+}
+function showGym(){
+  const inj=P.injuryDays>0,sore=P.soreness;
+  UI.html(`<div class="card center"><h2>Antrenman salonu</h2><p class="mut">Ağrı: %${Math.round(sore*100)}. Yorgunken yapılan antrenman daha az verim sağlar.</p>
+   <button class="b" data-act="gymdo" data-k="str">🏋️ Kuvvet: squat + lunge<small>45 dk · kuvvet↑ · ağrı↑↑</small></button>
+   <button class="b" data-act="gymdo" data-k="ply" ${sore>0.7||inj?'disabled':''}>🦘 Pliometrik<small>30 dk · hız↑ kuvvet↑ · ağrı yüksekse kapalı</small></button>
+   <button class="b" data-act="gymdo" data-k="core">🧱 Core ve denge<small>25 dk · denge↑ (sakatlık riskini düşürür) · ağrı hafif</small></button>
+   <button class="b" data-act="hub">Geri</button></div>`);
+}
+function showStretch(){
+  UI.html(`<div class="card center"><h2>Esneme ve ısınma</h2>
+   <button class="b" data-act="strdo" data-k="dyn">🔥 Dinamik ısınma<small>10 dk · koşudan önce: ısı↑, sakatlık riski↓ (90 dk etkili)</small></button>
+   <button class="b" data-act="strdo" data-k="sta">🧘 Statik esneme<small>15 dk · esneklik↑ ağrı↓ · hemen sonrasında 30 dk hız düşer</small></button>
+   <button class="b" data-act="strdo" data-k="foam">🌀 Foam roller<small>10 dk · kas ağrısını azaltır</small></button>
+   <button class="b" data-act="hub">Geri</button></div>`);
+}
+const MG={cur:null};
+function runTiming(cfg,done){
+  UI.html(`<div class="card mini"><h2>${cfg.title}</h2><p class="mut">${cfg.sub}</p><div class="track"><div class="zone" id="mz"></div><div class="cur" id="mc"></div></div><div class="fb" id="mf">Boşluk tuşu veya dokun</div><div class="mut" id="mr"></div></div>`);
+  const mz=$('#mz'),mc=$('#mc'),mf=$('#mf'),mr=$('#mr');let rep=0,sc=0,pos=Math.random(),dir=1,zc=0.5,lock=0;const zw=cfg.zone||0.2;
+  const newZone=()=>{zc=0.2+Math.random()*0.6;mz.style.left=(zc-zw/2)*100+'%';mz.style.width=zw*100+'%';mr.textContent=`Tekrar ${Math.min(rep+1,cfg.reps)} / ${cfg.reps}`};newZone();
+  const hit=()=>{if(lock>0)return;const d=Math.abs(pos-zc),q=d<zw*0.25?1:d<zw/2?0.7:d<zw?0.25:0;sc+=q;rep++;mf.textContent=q>=1?'Mükemmel!':q>0.6?'İyi':q>0?'Zayıf':'Iska';lock=0.5;
+    if(rep>=cfg.reps){MG.cur=null;setTimeout(()=>done(sc/cfg.reps),600)}else setTimeout(newZone,420)};
+  MG.cur={update(dt){pos+=dir*dt*cfg.speed*(1+0.08*rep);if(pos>1){pos=1;dir=-1}if(pos<0){pos=0;dir=1}mc.style.left=pos*100+'%';lock=Math.max(0,lock-dt)},key(c,d){if(d&&c==='Space')hit()},ptr(d){if(d)hit()}};
+}
+function runHold(cfg,done){
+  const b0=0.62,b1=0.84;
+  UI.html(`<div class="card mini"><h2>${cfg.title}</h2><p class="mut">Boşluk tuşunu (veya ekrana) basılı tut; çubuk yeşil bölgeye gelince bırak.</p><h3 id="hm" style="margin-top:14px"></h3><div class="track"><div class="fillbar" id="hf"></div><div class="zone" style="left:${b0*100}%;width:${(b1-b0)*100}%"></div></div><div class="fb" id="hfb"></div><div class="mut" id="hr"></div></div>`);
+  const hf=$('#hf'),hm=$('#hm'),hfb=$('#hfb'),hr=$('#hr');let i=0,fill=0,holding=false,ready=true;const sc=[];
+  const show=()=>{hm.textContent=cfg.moves[i];hr.textContent=`Hareket ${i+1} / ${cfg.moves.length}`;fill=0;holding=false;ready=true;hfb.textContent=''};show();
+  const rel=()=>{if(!holding)return;holding=false;ready=false;let q;if(fill<0.25)q=0;else if(fill>=b0&&fill<=b1)q=1;else q=Math.max(0,1-Math.min(Math.abs(fill-(fill<b0?b0:b1))/0.35,1));
+    sc.push(q);hfb.textContent=q>=1?'Tam kıvamında!':q>0.5?'Fena değil':'Kaçırdın';i++;
+    if(i>=cfg.moves.length){MG.cur=null;setTimeout(()=>done(sc.reduce((a,b)=>a+b,0)/sc.length),600)}else setTimeout(show,650)};
+  const press=()=>{if(ready&&!holding){holding=true;fill=0}};
+  MG.cur={update(dt){if(holding){fill+=dt/cfg.secs;if(fill>=1){fill=1;rel()}}hf.style.width=fill*100+'%'},key(c,d){if(c!=='Space')return;if(d)press();else rel()},ptr(d){if(d)press();else rel()}};
+}
+
+let audInit=false;
+function gesture(){if(!audInit){audInit=true;Aud.init()}Aud.resume()}
+function act(a,ds){
+  gesture();
+  switch(a){
+    case'new':P=defaultP();save();showHub();break;
+    case'cont':loadSave();showHub();break;
+    case'hub':showHub();break;
+    case'rundlg':showRunDlg();break;
+    case'rd':{let v=ds.v;if(v==='true')v=true;else if(v==='false')v=false;else if(!isNaN(+v)&&v!=='')v=+v;RD[ds.k]=v;showRunDlg();break}
+    case'go':startRun({goal:RD.goal,cam:RD.cam,ov:RD.ov,interval:RD.interval,ts:RD.ts});break;
+    case'race':{if(P.clock<600)advance(600-P.clock);startRun({goal:5,cam:RD.cam,ov:'auto',interval:false,ts:RD.ts,race:true});break}
+    case'gym':showGym();break;
+    case'stretch':showStretch();break;
+    case'eat':showEat();break;
+    case'food':{const f=FOODS[+ds.i];const d0=P.day;P.queue.push({k:f.k,c:f.c,p:f.p,dur:f.dur,hv:f.hv,rem:1});P.kcalIn+=f.k;P.prot+=f.p;advance(20);logMsg(`${f.n} yedin.`);save();if(P.day===d0)showEat();break}
+    case'gelbag':P.gels=Math.min(5,P.gels+1);showEat();break;
+    case'drink':P.hydro=Math.min(1,P.hydro+0.2);advance(3);logMsg('Su içtin.');save();showHub();break;
+    case'rest':advance(60);logMsg('Bir saat dinlendin.');save();if(P.clock<1440)showHub();break;
+    case'sleep':sleepNow(false);break;
+    case'gymdo':{
+      const k=ds.k,cfg={str:{title:'Kuvvet: squat ve lunge',sub:'İmleç yeşil bölgedeyken bas. 6 tekrar.',reps:6,speed:1.1,zone:0.2},ply:{title:'Pliometrik sıçramalar',sub:'Doğru anda sıçra. Hızlı ve dar bölge.',reps:6,speed:1.5,zone:0.16},core:{title:'Core ve denge',sub:'Yavaş ve kontrollü: bölgeyi yakala.',reps:5,speed:0.8,zone:0.24}}[k];
+      runTiming(cfg,q=>{
+        const eff=(1-0.4*P.soreness)*(0.4+0.6*q),mins={str:45,ply:30,core:25}[k];
+        if(k==='str'){P.strength+=2.4*eff*(1-P.strength/110);P.soreness=Math.min(1,P.soreness+0.12);P.gly=Math.max(0.03,P.gly-0.08);P.kcalOut+=250}
+        if(k==='ply'){P.speed+=1.6*eff*(1-P.speed/110);P.strength+=0.6*eff;P.soreness=Math.min(1,P.soreness+0.08);P.gly=Math.max(0.03,P.gly-0.05);P.kcalOut+=220;
+          if(P.soreness>0.55&&q<0.5&&Math.random()<0.35){P.injuryDays=2;logMsg('Pliometrikte yanlış indin: hafif burkulma!')}}
+        if(k==='core'){P.stab+=1.6*eff*(1-P.stab/110);P.strength+=0.3*eff;P.soreness=Math.min(1,P.soreness+0.03);P.gly=Math.max(0.03,P.gly-0.03);P.kcalOut+=120}
+        P.hydro=Math.max(0.15,P.hydro-0.06);advance(mins);logMsg(`Salon bitti (kalite %${Math.round(q*100)}).`);save();if(P.clock<1440)showHub()});break}
+    case'strdo':{
+      const k=ds.k;
+      if(k==='foam'){runHold({title:'Foam roller',moves:['Baldır','Arka bacak','Ön bacak','Kalça'],secs:3.2},q=>{P.soreness=Math.max(0,P.soreness-0.09*(0.3+0.7*q));P.flex=Math.min(100,P.flex+0.2*q);advance(10);logMsg(`Foam roller (kalite %${Math.round(q*100)}).`);save();if(P.clock<1440)showHub()})}
+      else if(k==='sta'){runHold({title:'Statik esneme',moves:['Baldır','Arka bacak','Ön bacak','Kalça fleksörü'],secs:4.2},q=>{P.flex=Math.min(100,P.flex+1.3*q*(1-P.flex/110));P.soreness=Math.max(0,P.soreness-0.05*q);advance(15);P.staticUntil=P.clock+30;logMsg(`Statik esneme (kalite %${Math.round(q*100)}). 30 dk koşma.`);save();if(P.clock<1440)showHub()})}
+      else{runTiming({title:'Dinamik ısınma',sub:'Ritmi yakala: leg swing, yüksek diz, topuk-kalça.',reps:5,speed:1.0,zone:0.24},q=>{P.warm0=0.2+0.3*q;advance(10);P.warmUntil=P.clock+90;P.flex=Math.min(100,P.flex+0.25*q);logMsg(`Dinamik ısınma (kalite %${Math.round(q*100)}).`);save();if(P.clock<1440)showHub()})}
+      break}
+    case'resume':R.paused=false;UI.hide();{const tb=document.querySelector('#touch .run');if(tb&&tb.classList.contains('on'))keys.KeyW=true}break;
+    case'quit':endRun('quit');break;
+    case'sumdone':showHub();break;
+  }
+}
+$('#ui').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&!b.disabled)act(b.dataset.act,b.dataset)});
+$('#ui').addEventListener('pointerdown',()=>{if(MG.cur&&MG.cur.ptr)MG.cur.ptr(true)});
+addEventListener('pointerup',()=>{if(MG.cur&&MG.cur.ptr)MG.cur.ptr(false)});
+
+/* ---------------- Koşu: başlat / bitir ---------------- */
+let goalD=0,instBufRef=null,archFinishIdx=0;
+function startRun(o){
+  W.ov=o.ov;updateWeather(0,true);
+  const z0=-START_D,ph={D:0,gly:P.gly,hydro:P.hydro,T:36.9,lf:P.soreness*0.3,hr:64,warm:P.clock<P.warmUntil?P.warm0:0,stitch:0,stitchT:0,pend:[],injured:false,breathPh:0,ex:0};
+  Object.assign(R,{on:true,paused:false,fin:false,t:0,cd:3.5,goal:o.goal*1000,x:xc(z0),z:z0,yaw:tangentYaw(z0),pitch:0,v:0,dist:0,cam:o.cam,ts:o.ts,interval:o.interval,race:!!o.race,
+    gait:0,lastStep:0,lastSteer:-9,drinkT:0,gelT:0,ph,splits:[],zE:0,zT:0,zH:0,climb:0,ecc:0,hrSum:0,hrMax:0,shake:0,flags:{},msgT:{},fatigue:0,prevY:0});
+  R.stomach=stomachLoad();
+  ph.D=dmaxOf();R.pace=clamp(P.pace||csOf()*0.9,1.5,7.5);R.pace=Math.round(R.pace*10)/10;
+  P.sips=4;P.ranToday=true;
+  R.warm0=ph.warm;
+  goalD=dOfS(S0+R.goal);placeFinish(goalD);
+  resetTouchRun();R.env=envAt(R.x,R.z,R.yaw);CAM.init=false;UI.hide();$('#hud').classList.add('on');UI.mode='run';
+  if(R.stomach>350)toast('Mide dolu: yan ağrısı riski var. Yavaş başla.','warn');
+  if(P.injuryDays>0)toast('Sakatsın! Hızın sınırlı, risk yüksek.','bad');
+  if(P.clock<P.staticUntil)toast('Statik esnemeden hemen sonra: eşik hızın biraz düşük.','warn');
+  drawProfile(true);
+}
+function endRun(reason){
+  const r=R,ph=r.ph;r.on=false;r.fin=false;resetTouchRun();
+  if(document.pointerLockElement)document.exitPointerLock();
+  const mins=r.t/60,km=r.dist/1000;
+  P.gly=clamp(ph.gly,0.02,1);P.hydro=clamp(ph.hydro,0.15,1);P.pace=r.pace;
+  const dSore=km*0.018*(1+ph.lf*2)+r.ecc*0.0006;
+  const gainMul=(1-0.4*P.soreness)*(P.injuryDays>0?0.3:1);
+  const gB=(r.zE*0.0009+r.zT*0.0017+r.zH*0.0012)*(1-P.base/105)*gainMul,gS=r.zH/60*0.2*(1-P.speed/110),gK=r.climb*0.0035*(1-P.strength/110);
+  P.base+=gB;P.speed+=gS;P.strength+=gK;P.soreness=clamp(P.soreness+dSore,0,1);P.kcalOut+=Math.round(P.weight*km);P.kcalIn+=0;
+  P.weight=Math.max(55,P.weight-0.0);
+  advance(mins);
+  const avgHr=r.t>5?r.hrSum/r.t:0,fin=reason==='finish';
+  let raceTxt='';
+  if(fin&&r.race){const pbNew=!P.pb||r.t<P.pb;if(pbNew)P.pb=r.t;const pts=Math.max(0,Math.round((2100-r.t)/10));P.points+=pts;P.races++;raceTxt=`<p class="${pbNew?'pos':''}"><b>Yarış sonucu:</b> ${fmtT(r.t)} · +${pts} puan${pbNew?' · yeni 5K rekoru!':''}</p>`}
+  logMsg(`Koşu: ${km.toFixed(2)} km, ${fmtT(r.t)}, ort. ${fmtPace(r.dist/Math.max(r.t,1))}/km${fin?'':' (erken bitti)'}.`);
+  save();
+  const rows=r.splits.map((s,i)=>`<tr><td>${i+1}. km</td><td>${fmtT(s)}</td></tr>`).join('');
+  $('#hud').classList.remove('on');UI.mode='sum';
+  UI.html(`<div class="card center"><h2>${fin?'Bitiş!':'Koşu sona erdi'}</h2>${raceTxt}
+   <div class="kv"><span>Süre</span><span>${fmtT(r.t)}</span></div><div class="kv"><span>Mesafe</span><span>${km.toFixed(2)} km</span></div>
+   <div class="kv"><span>Ortalama tempo</span><span>${fmtPace(r.dist/Math.max(r.t,1))} /km</span></div>
+   <div class="kv"><span>Kalp (ort / maks)</span><span>${Math.round(avgHr)} / ${Math.round(r.hrMax)} bpm</span></div>
+   <div class="kv"><span>Tırmanış</span><span>${Math.round(r.climb)} m</span></div>
+   <div class="kv"><span>Glikojen / su (son)</span><span>%${Math.round(P.gly*100)} / %${Math.round(P.hydro*100)}</span></div>
+   <h3 style="margin-top:12px">Kazanımlar</h3>
+   <div class="kv"><span>Aerobik taban</span><span class="pos">+${gB.toFixed(2)}</span></div><div class="kv"><span>Hız</span><span class="pos">+${gS.toFixed(2)}</span></div><div class="kv"><span>Kuvvet (tırmanış)</span><span class="pos">+${gK.toFixed(2)}</span></div>
+   <div class="kv"><span>Kas ağrısı</span><span class="neg">+%${Math.round(dSore*100)}</span></div>
+   ${rows?`<h3 style="margin-top:12px">Bölümler</h3><table class="t">${rows}</table>`:''}
+   <div style="height:10px"></div><button class="b pri" data-act="sumdone">Devam</button></div>`);
+}
+/* ---------------- Koşu fiziği ---------------- */
+function stepRun(dt){
+  const r=R,ph=r.ph;
+  updateWeather(dt,false);
+  if(r.cd>0){r.cd-=dt;return}
+  r.t+=dt;
+  const turn=(keys.KeyA||keys.ArrowLeft?1:0)-(keys.KeyD||keys.ArrowRight?1:0);
+  const wantRun=!!keys.KeyW,brake=!!keys.KeyS,sprint=!!(keys.ShiftLeft||keys.ShiftRight);
+  if(turn&&!r.fin){r.yaw+=turn*dt*(1.9-0.12*r.v);r.lastSteer=r.t}
+  const env=r.env=envAt(r.x,r.z,r.yaw);
+  if(r.assist&&!r.fin&&r.t-r.lastSteer>0.8){
+    let want=tangentYaw(r.z)+clamp(env.u*0.025,-0.35,0.35),dy=want-r.yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));r.yaw+=dy*Math.min(1,dt*1.2);
+  }
+  const fx=-Math.sin(r.yaw),fz=-Math.cos(r.yaw),wet=W.wet;
+  // maliyet çarpanı (yokuş, zemin, rüzgar)
+  const g=clamp(env.g,-0.35,0.35),surfMult=[1+0.03*wet,1.05+0.06*wet,1.10+0.12*wet][env.surf];
+  const gradeMult=g>=0?1+7*g:Math.max(0.7,1+4.5*g+18*g*g);
+  const wx=Math.cos(W.wdir)*W.wind,wz=Math.sin(W.wdir)*W.wind,headwind=-(wx*fx+wz*fz);
+  const windMult=clamp(1+0.015*headwind,0.85,1.25);
+  const cm=r.cm=surfMult*gradeMult*windMult;
+  // fizyolojik tavan
+  const heat=sstep(38.0,39.6,ph.T),dehy=1-sstep(0.2,0.75,ph.hydro),bonk=1-sstep(0.04,0.22,ph.gly);
+  const staticPen=P.clock+r.t/60<P.staticUntil?0.97:1,injF=ph.injured||P.injuryDays>0?0.7:1;
+  const csNow=r.csNow=csOf()*(1-0.30*bonk-0.10*dehy-0.12*heat-0.10*P.soreness-0.10*ph.lf)*(0.94+0.06*ph.warm)*(1-0.14*ph.ex)*(ph.stitch>0?0.92:1)*staticPen*(0.985+0.00015*P.flex)*injF;
+  const dmaxNow=r.dmaxNow=dmaxOf()*(1-0.35*bonk)*(1-0.1*heat);
+  const vSprint=csOf()*(1.30+0.004*P.speed);
+  // hedef hız
+  let vt=0;
+  if(wantRun&&!r.fin){
+    const base=sprint?Math.max(r.pace,csOf()*1.28):r.pace;
+    vt=r.effort?base/cm:base;
+    const effCap=lerp(csNow,vSprint,sstep(0,22,ph.D));
+    vt=Math.min(vt,effCap/cm);
+  }
+  if(r.drinkT>0||r.gelT>0){vt*=0.72;r.drinkT-=dt;r.gelT-=dt}
+  if(injF<1)vt*=0.8;
+  const traction=1-0.12*wet*(env.surf===0?1:1.6);
+  const aMax=(2.4-0.9*r.fatigue)*traction,dec=brake?6:2.2;
+  const a=clamp((vt-r.v)*2.6,-dec,aMax);
+  r.v=Math.max(0,r.v+a*dt);
+  if(r.fin)r.v=Math.max(0,r.v-2.5*dt);
+  // kayma
+  if(wet>0.4&&env.g<-0.04&&r.v>4.5&&Math.random()<dt*0.004*wet){r.v*=0.55;r.shake=0.8;once('slip','Kaydın! Islak yokuş aşağıda hızı kontrol et.','warn',20)}
+  // konum
+  const ox=r.x,oz=r.z;
+  r.x+=fx*r.v*dt;r.z+=fz*r.v*dt;
+  const ne=envAt(r.x,r.z,r.yaw);
+  if(Math.abs(ne.u)>58){const sgn=Math.sign(ne.u);r.x-=sgn*(Math.abs(ne.u)-58);once('edge','Parkur sınırı.','warn',10)}
+  if(r.z>-START_D+30){r.z=-START_D+30}
+  const step=Math.hypot(r.x-ox,r.z-oz),dy=ne.y-(r.prevY||ne.y);r.prevY=ne.y;
+  if(dy>0)r.climb+=dy;
+  r.dist=Math.max(0,sOfD(-r.z)-S0);
+  // fizyoloji
+  const veff=r.v*cm,ratio=r.ratio=veff/csNow;
+  if(veff>csNow)ph.D=Math.max(0,ph.D-(veff-csNow)*dt);
+  else ph.D=Math.min(dmaxNow,ph.D+(1-veff/csNow)*(dmaxNow-ph.D)*dt/55);
+  ph.D=Math.min(ph.D,dmaxNow);
+  if(ph.D<dmaxNow*0.06&&ratio>0.97)ph.ex=Math.min(1,ph.ex+dt*0.0015);else if(ratio<0.88)ph.ex=Math.max(0,ph.ex-dt*0.0008);
+  const kcal=P.weight*veff/1000,carbF=clamp(0.18+0.8*ratio*ratio,0.18,0.95);
+  ph.gly=Math.max(0,ph.gly-kcal*carbF/4*dt/GCAP);
+  for(const p of ph.pend){const rel=Math.min(p.rem,p.rate*dt);p.rem-=rel;ph.gly=Math.min(1,ph.gly+rel*0.9/GCAP)}
+  ph.pend=ph.pend.filter(p=>p.rem>0.01);
+  const hf=1+(W.temp-15)/22,Ttg=clamp(36.9+1.05*Math.pow(ratio,1.6)*hf-0.25*W.rain*(W.temp<20?1:0.5)-0.012*W.wind,36.3,40.5);
+  ph.T+=(Ttg-ph.T)*dt/200;
+  ph.hydro=Math.max(0,ph.hydro-(0.00005+0.00011*Math.pow(ratio,1.5)*hf*(0.6+0.4*sstep(36.8,38,ph.T)))*dt);
+  ph.lf=clamp(ph.lf+dt*(Math.pow(Math.max(0,ratio-0.55),2)*0.00032+Math.max(0,-env.g)*r.v*0.00012)-(ratio<0.4?dt*0.0002:0),0,1);
+  if(env.g<0)r.ecc+=-env.g*step;
+  const bk=bonk,fat=clamp(0.6*(1-ph.D/dmaxNow)+0.4*clamp(ph.lf*2.5,0,1)+0.25*bk,0,1);r.fatigue=fat;
+  const hrFrac=clamp(0.20+0.66*Math.pow(ratio,1.25)+0.08*(1-ph.D/dmaxNow)+0.05*(1-ph.hydro)+0.04*Math.max(0,ph.T-37.5),0.2,1),hrT=56+134*hrFrac;
+  ph.hr+=(hrT-ph.hr)*(1-Math.exp(-dt/(hrT>ph.hr?10:18)));
+  r.hrSum+=ph.hr*dt;r.hrMax=Math.max(r.hrMax,ph.hr);
+  ph.warm=clamp(ph.warm+(r.v>1.4?0.0028:-0.0006)*dt,0,1);
+  if(ratio<0.8)r.zE+=dt;else if(ratio<1.0)r.zT+=dt;else r.zH+=dt;
+  // yan ağrısı ve sakatlık
+  if(ph.stitch>0)ph.stitch-=dt;
+  else if(r.stomach>350&&ratio>0.9&&Math.random()<dt*0.012*(r.stomach/700)){ph.stitch=120;toast('Yan ağrısı! Tempoyu düşür, nefesini düzenle.','bad')}
+  if(!ph.injured){
+    const hz=0.000008*(1+6*ph.lf+5*P.soreness)*(1+2*(1-ph.warm)*ratio*ratio)*(1+4*wet*(env.g<0?1:0.5)*ratio)*(1.6-P.flex/100)*(1.3-P.stab/150)*(1+3*Math.max(0,ratio-1.05))*(r.v>0.5?1:0);
+    if(Math.random()<hz*dt){ph.injured=true;P.injuryDays=3+Math.floor(Math.random()*5);toast('Bacağında sert bir çekme! Sakatlandın: hızın kısıtlı.','bad');r.v*=0.6}
+  }
+  // adım sesi / kadans
+  const cad=r.v<0.3?0:(2.05+0.2*r.v)*(1-0.06*fat);r.cad=cad;
+  r.gait+=cad*Math.PI*dt;
+  const sp=Math.floor(r.gait/Math.PI);
+  if(sp!==r.lastStep){r.lastStep=sp;Aud.step((0.03+0.02*r.v)*(1+0.5*wet),[650,1300,300][env.surf]+wet*500)}
+  // bölümler
+  if(Math.floor(r.dist/1000)>r.splits.length&&r.splits.length<Math.floor(r.goal/1000)){const tot=r.t,prev=r.splits.reduce((a,b)=>a+b,0);r.splits.push(tot-prev);toast(`${r.splits.length}. km: ${fmtT(tot-prev)}`,'good')}
+  // uyarılar
+  if(fat>0.5)once('f5','Bacakların ağırlaşıyor.','warn',120);
+  if(ph.D<=0.5&&veff>csNow*0.97)once('d0','D′ bitti: eşiğe dayandın, tempoyu düşür!','bad',60);
+  if(ph.ex>0.4)once('ex','Aşırı zorladın: eşik hızın düşüyor. Yavaşla ve toparlan.','bad',120);
+  if(ph.gly<0.14)once('gl','Enerjin bitiyor: jel (G) veya yavaşla.','bad',60);
+  if(ph.hydro<0.4)once('hy','Susuzluk performansını düşürüyor: su (H).','warn',90);
+  if(ph.T>38.5)once('hot','Aşırı ısındın: yavaşla, su iç.','bad',90);
+  if(g>0.06)once('up','Yokuş: tempoyu düşür, D′ hızla erir.','warn',60);
+  if(r.t<420&&ph.warm<0.5&&ratio>0.95)once('wm','Isınmadan hızlı gidiyorsun: sakatlık riski artar.','warn',90);
+  // bitiş
+  if(!r.fin&&r.dist>=r.goal){r.fin=true;r.finT=r.t;toast('Bitiş çizgisi!','good')}
+  if(r.fin&&r.v<0.2&&r.t-r.finT>1.5)endRun('finish');
+}
+
+/* ---------------- Girdi ---------------- */
+addEventListener('keydown',e=>{
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
+  keys[e.code]=true;gesture();
+  if(MG.cur&&MG.cur.key&&!e.repeat)MG.cur.key(e.code,true);
+  if(!R.on)return;
+  if(e.code==='KeyP'||e.code==='Escape'){if(R.paused)act('resume');else pauseRun();return}
+  if(R.paused)return;
+  if(e.code==='ArrowUp')R.pace=Math.round(clamp(R.pace+0.1,1.4,7.5)*10)/10;
+  if(e.code==='ArrowDown')R.pace=Math.round(clamp(R.pace-0.1,1.4,7.5)*10)/10;
+  if(e.repeat)return;
+  if(e.code==='KeyC')R.cam=R.cam==='fps'?'tps':'fps';
+  if(e.code==='KeyT')R.ts=R.ts>=3?1:R.ts+1;
+  if(e.code==='KeyY')R.assist=!R.assist;
+  if(e.code==='KeyX'){R.effort=!R.effort;toast(R.effort?'Tempo modu: EFOR — yokuşta hız otomatik düşer':'Tempo modu: HIZ — yokuşta tempoyu sen ayarla','good')}
+  if(e.code==='KeyM'){Aud.muted=!Aud.muted;toast(Aud.muted?'Ses kapalı':'Ses açık')}
+  if(e.code==='KeyH'&&R.cd<=0&&!R.fin){if(P.sips>0&&R.ph.hydro<0.97){P.sips--;R.drinkT=1.8;R.ph.hydro=Math.min(1,R.ph.hydro+0.14);toast('Su içtin.','good')}else toast(P.sips<=0?'Matara boş.':'Susamadın.')}
+  if(e.code==='KeyG'&&R.cd<=0&&!R.fin){if(P.gels>0){P.gels--;R.gelT=2.4;R.ph.pend.push({rem:25,rate:25/90});if(R.stomach>400&&Math.random()<0.4){R.ph.stitch=60;toast('Dolu mideye jel: yan ağrısı!','bad')}else toast('Jel alındı: 90 sn içinde emilir.','good')}else toast('Jelin kalmadı.','warn')}
+});
+addEventListener('keyup',e=>{keys[e.code]=false;if(MG.cur&&MG.cur.key)MG.cur.key(e.code,false)});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
+function pauseRun(){if(!R.on||R.paused)return;R.paused=true;for(const k in keys)keys[k]=false;
+  UI.html(`<div class="card center"><h2>Duraklatıldı</h2><button class="b pri" data-act="resume">Devam et</button><button class="b" data-act="quit">Koşuyu bitir (erken)</button></div>`)}
+let drag=false;
+const cv=$('#gpu');
+if(matchMedia('(pointer:coarse)').matches)document.body.classList.add('touch');
+addEventListener('pointerdown',gesture);
+document.querySelectorAll('#touch button').forEach(b=>{
+  const code=b.dataset.k,tap=b.dataset.tap,tog=b.dataset.toggle;
+  const kd=()=>window.dispatchEvent(new KeyboardEvent('keydown',{code})),ku=()=>window.dispatchEvent(new KeyboardEvent('keyup',{code}));
+  b.addEventListener('pointerdown',e=>{e.preventDefault();try{b.setPointerCapture(e.pointerId)}catch(_){}
+    if(tog){const nx=!b.classList.contains('on');b.classList.toggle('on',nx);nx?kd():ku()}else if(tap){kd();ku()}else{b.classList.add('on');kd()}});
+  const up=()=>{if(!tog&&!tap){b.classList.remove('on');ku()}};
+  b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up);
+});
+const resetTouchRun=()=>{const b=document.querySelector('#touch .run');if(b)b.classList.remove('on');keys.KeyW=false};
+let tpt=null;
+cv.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'&&R.on&&!R.paused){tpt={id:e.pointerId,x:e.clientX,y:e.clientY};try{cv.setPointerCapture(e.pointerId)}catch(_){}}});
+cv.addEventListener('pointermove',e=>{if(tpt&&e.pointerId===tpt.id&&R.on&&!R.paused){R.yaw-=(e.clientX-tpt.x)*0.006;R.pitch=clamp(R.pitch-(e.clientY-tpt.y)*0.004,-1.1,1.1);tpt.x=e.clientX;tpt.y=e.clientY;R.lastSteer=R.t}});
+const tpEnd=e=>{if(tpt&&e.pointerId===tpt.id)tpt=null};cv.addEventListener('pointerup',tpEnd);cv.addEventListener('pointercancel',tpEnd);
+cv.addEventListener('mousedown',()=>{drag=true});
+addEventListener('mouseup',()=>{drag=false});
+cv.addEventListener('click',e=>{if(e.pointerType==='touch')return;if(R.on&&!R.paused&&cv.requestPointerLock){try{const p=cv.requestPointerLock();if(p&&p.catch)p.catch(()=>{})}catch(e){}}});
+addEventListener('mousemove',e=>{if(!R.on||R.paused)return;if(document.pointerLockElement===cv||drag){R.yaw-=e.movementX*0.0022;R.pitch=clamp(R.pitch-e.movementY*0.0022,-1.1,1.1);R.lastSteer=R.t}});
+addEventListener('wheel',e=>{if(R.on&&!R.paused)R.pace=Math.round(clamp(R.pace-Math.sign(e.deltaY)*0.1,1.4,7.5)*10)/10},{passive:true});
+document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&R.on&&!R.paused&&R.cd<=0&&!R.fin)pauseRun()});
+
+/* ---------------- HUD ---------------- */
+const profC=$('#prof'),profX=profC.getContext('2d');
+function drawProfile(force){
+  const w=profC.width,h=profC.height,x=profX;x.clearRect(0,0,w,h);
+  const N=120,pts=[];let mn=1e9,mx=-1e9;
+  for(let i=0;i<=N;i++){const s=S0+R.goal*i/N,e=elev(dOfS(s));pts.push(e);mn=Math.min(mn,e);mx=Math.max(mx,e)}
+  const pad=10,sy=v=>h-pad-(v-mn)/Math.max(1,mx-mn)*(h-2*pad-8);
+  const gr=x.createLinearGradient(0,0,0,h);gr.addColorStop(0,'rgba(67,211,198,.45)');gr.addColorStop(1,'rgba(67,211,198,.04)');
+  x.beginPath();x.moveTo(0,h);pts.forEach((v,i)=>x.lineTo(i/N*w,sy(v)));x.lineTo(w,h);x.closePath();x.fillStyle=gr;x.fill();
+  x.beginPath();pts.forEach((v,i)=>i?x.lineTo(i/N*w,sy(v)):x.moveTo(0,sy(v)));x.strokeStyle='#43d3c6';x.lineWidth=2;x.stroke();
+  const f=clamp(R.dist/R.goal,0,1),idx=f*N,i0=Math.floor(idx),e=lerp(pts[i0],pts[Math.min(N,i0+1)],idx-i0),px=f*w;
+  x.fillStyle='#ff7a3d';x.beginPath();x.arc(px,sy(e),7,0,6.3);x.fill();x.strokeStyle='#fff';x.lineWidth=2;x.stroke();
+}
+let hudAcc=0,profAcc=0;
+function updHUD(dt){
+  const r=R,ph=r.ph;if(!ph)return;hudAcc+=dt;if(hudAcc<0.08)return;hudAcc=0;
+  setT('h-time',fmtT(r.t));setT('h-dist',(r.dist/1000).toFixed(2)+' / '+(r.goal/1000).toFixed(0)+' km');
+  setT('h-spd',(r.v*3.6).toFixed(1));setT('h-pace',fmtPace(r.v));setT('h-hr',String(Math.round(ph.hr)));
+  const g=r.env?r.env.g*100:0;setT('h-grade',(g>0?'+':'')+g.toFixed(1)+'%');
+  setT('h-clock',clockStr(P.clock+r.t/60));
+  setT('h-wx',`${W.temp.toFixed(0)}°C · yağmur %${Math.round(W.rain*100)} · rüzgar ${W.wind.toFixed(0)} m/s`);
+  setT('h-surf',['Asfalt','Çakıl','Çim / çamur'][r.env?r.env.surf:0]+(W.wet>0.3?' · ıslak':''));
+  setT('h-cad',String(Math.round((r.cad||0)*60)));setT('h-eff',String(Math.round(r.ratio*100)));
+  setT('h-gel',String(P.gels));setT('h-sip',String(P.sips));setT('h-ts',String(r.ts));setT('h-as',r.assist?'açık':'kapalı');setT('h-mode',r.effort?'efor':'hız');
+  setT('h-set',`Tempo ayarı ${fmtPace(r.pace)} /km (${(r.pace*3.6).toFixed(1)} km/sa) · eşik ${fmtPace(r.csNow)} /km`);
+  setW('b-gly',ph.gly*100);setT('b-gly-v','%'+Math.round(ph.gly*100));
+  setW('b-dp',ph.D/r.dmaxNow*100);setT('b-dp-v',Math.round(ph.D)+' m');
+  setW('b-fat',r.fatigue*100);setT('b-fat-v','%'+Math.round(r.fatigue*100));
+  setW('b-hyd',ph.hydro*100);setT('b-hyd-v','%'+Math.round(ph.hydro*100));
+  setW('b-tmp',(ph.T-36)/4.5*100);setT('b-tmp-v',ph.T.toFixed(1)+'°C');
+  const cue=$('#cue');
+  if(r.cd>0){cue.textContent=r.cd>0.5?String(Math.ceil(r.cd-0.5)):'KOŞ!';cue.classList.add('on')}else cue.classList.remove('on');
+  const iv=$('#iv');
+  if(r.interval&&r.cd<=0&&!r.fin){const idx=Math.floor(r.dist/400),fast=idx%2===0,tgt=fast?r.csNow*1.08:r.csNow*0.72;iv.classList.add('on');iv.style.color=fast?'#ff9a6b':'#8fe8de';iv.textContent=`${fast?'HIZLI':'YAVAŞ'} bölüm · hedef ${fmtPace(tgt)} /km · kalan ${Math.max(0,Math.round((idx+1)*400-r.dist))} m`}else iv.classList.remove('on');
+  const vg=$('#vig'),f=clamp(r.fatigue*0.9+(1-sstep(0.04,0.25,ph.gly))*0.5,0,1);
+  vg.style.background=`radial-gradient(ellipse at center,rgba(0,0,0,0) ${Math.round(62-34*f)}%,rgba(${Math.round(60*f)},0,0,${(0.55*f).toFixed(2)}) 100%)`;
+  profAcc+=1;if(profAcc>6){profAcc=0;drawProfile()}
+}
+
+/* ---------------- Görünüm (gündüz, gökyüzü, sis) ---------------- */
+function computeLook(){
+  const hour=(P.clock+(R.on?R.t/60:0))/60,dayK=clamp(sstep(5.5,8.0,hour)*(1-sstep(18.2,20.8,hour)),0,1),rain=W.rain;
+  const el=0.12+1.0*Math.sin(clamp((hour-6)/14,0,1)*Math.PI),az=clamp((hour-6)/14,0,1)*Math.PI;
+  const sd=[Math.cos(az)*Math.cos(el),Math.sin(el),-0.35];const sl=Math.hypot(...sd);const sun=sd.map(x=>x/sl);
+  let top=mix3([0.20,0.42,0.85],[0.38,0.41,0.46],rain*0.9),hor=mix3([0.62,0.76,0.95],[0.55,0.58,0.62],rain*0.9);
+  const dusk=(1-clamp(sun[1]*3,0,1))*dayK;hor=mix3(hor,[0.95,0.5,0.3],dusk*(1-rain)*0.6);
+  top=mix3([0.008,0.014,0.04],top,dayK);hor=mix3([0.03,0.04,0.08],hor,dayK);
+  const sc=mix3([1.0,0.93,0.8],[1.0,0.65,0.4],dusk),sunK=2.2*dayK*(1-rain*0.85);
+  const col=[sc[0]*sunK+0.05*(1-dayK),sc[1]*sunK+0.07*(1-dayK),sc[2]*sunK+0.14*(1-dayK)];
+  return{sun,col,top,hor,dayK,fogD:0.0016+0.0045*rain,vis:3/(0.0016+0.0045*rain)};
+}
+/* ---------------- Kamera ---------------- */
+function cameraFor(dt,L){
+  const r=R,y=r.env?r.env.y:H(r.x,r.z);
+  const speedK=clamp(r.v/4,0,1.5),fat=r.fatigue||0;
+  if(!r.on){ // hub: runner etrafında yavaş dönüş
+    const a=T*0.12+0.6,cx=r.x,cz=r.z,gy=H(cx,cz);
+    const eye=[cx+Math.cos(a)*4.2,gy+1.5,cz+Math.sin(a)*4.2];eye[1]=Math.max(eye[1],H(eye[0],eye[2])+0.5);
+    return{eye,tgt:[cx,gy+1.05,cz],fov:55,roll:0};
+  }
+  const bobA=(0.012+0.012*speedK)*(1+fat*1.2),bob=r.v>0.3?-bobA*Math.cos(2*r.gait):0,sway=r.v>0.3?0.012*Math.sin(r.gait):0;
+  const turn=(keys.KeyA||keys.ArrowLeft?1:0)-(keys.KeyD||keys.ArrowRight?1:0);
+  r.shake=Math.max(0,r.shake-dt*1.5);
+  const roll=-turn*0.03*clamp(r.v/4,0,1)+sway*0.5+(Math.random()-0.5)*0.01*r.shake;
+  const breath=Math.sin(r.ph.breathPh*6.283)*0.006*(0.5+r.ratio)*(1+fat);
+  const pitch=r.pitch+breath+(Math.random()-0.5)*0.01*r.shake;
+  const dirx=-Math.sin(r.yaw)*Math.cos(pitch),diry=Math.sin(pitch),dirz=-Math.cos(r.yaw)*Math.cos(pitch);
+  const fov=(r.cam==='fps'?68:62)+8*clamp(r.v/6,0,1);
+  if(r.cam==='fps'){
+    const eye=[r.x-Math.sin(r.yaw)*0.12,y+1.66+bob,r.z-Math.cos(r.yaw)*0.12];
+    return{eye,tgt:[eye[0]+dirx,eye[1]+diry,eye[2]+dirz],fov,roll};
+  }
+  const fx=-Math.sin(r.yaw),fz=-Math.cos(r.yaw),dist=3.9+0.25*speedK,h=1.75+1.2*pitch;
+  const want=[r.x-fx*dist,y+h,r.z-fz*dist];
+  if(!CAM.init){CAM.eye=want.slice();CAM.init=true}
+  const k=Math.min(1,dt*9);for(let i=0;i<3;i++)CAM.eye[i]+=(want[i]-CAM.eye[i])*k;
+  CAM.eye[1]=Math.max(CAM.eye[1],H(CAM.eye[0],CAM.eye[2])+0.45);
+  return{eye:CAM.eye.slice(),tgt:[r.x+fx*0.8,y+1.25+bob*0.5,r.z+fz*0.8],fov,roll:roll*0.4};
+}
+/* ---------------- Koşucu mesh ---------------- */
+const runnerArr=new Float32Array(MAX_BOX*24*9);let runnerBoxes=0;
+function buildRunner(){
+  const r=R,ph=r.ph,y=(r.env?r.env.y:H(r.x,r.z)),fps=r.on&&r.cam==='fps';
+  const v=r.on?r.v:0,A=v<0.3?0.0:clamp(0.18+0.09*v,0,0.78),fat=r.fatigue||0,g=r.gait;
+  const lean=v<0.3?0.02:0.05+0.03*v+0.12*fat,bob=v>0.3?0.025*(0.7+0.15*v)*Math.cos(2*g):0;
+  const body=M4.mul(M4.T(r.x,y+bob,r.z),M4.Ry(r.yaw));
+  const hy=0.95,up=M4.mul(body,M4.mul(M4.T(0,hy,0),M4.mul(M4.Rx(-lean),M4.T(0,-hy,0))));
+  const SH=[0.93,0.24,0.18],SK=[0.80,0.60,0.46],SO=[0.97,0.97,0.97],ST=[0.10,0.12,0.18];
+  let o=0,n=0;const put=(Mx,cx,cy,cz,hx,hy2,hz,c)=>{o=putBox(runnerArr,o,Mx,cx,cy,cz,hx,hy2,hz,c);n++};
+  if(!fps){put(up,0,hy+0.28,0,0.19,0.28,0.10,SH);put(up,0,hy+0.67,0,0.10,0.115,0.10,SK);put(up,0,hy+0.07,0,0.195,0.08,0.105,ST)}
+  for(const side of [-1,1]){
+    const gs=g+(side<0?0:Math.PI),sw=A*Math.sin(gs),knee=-(0.2+1.2*Math.pow(Math.max(0,Math.cos(gs)),2))*clamp(v/4,0.3,1)*(v<0.3?0.1:1);
+    const hip=M4.mul(body,M4.mul(M4.T(side*0.10,hy,0),M4.Rx(sw)));
+    put(hip,0,-0.225,0,0.075,0.225,0.075,ST);
+    const kn=M4.mul(hip,M4.mul(M4.T(0,-0.45,0),M4.Rx(knee)));
+    put(kn,0,-0.23,0,0.06,0.23,0.06,SK);put(kn,0,-0.48,-0.05,0.055,0.04,0.12,SO);
+    const as=-0.75*A*Math.sin(gs),sh=M4.mul(up,M4.mul(M4.T(side*0.245,hy+0.50,0),M4.Rx(as)));
+    put(sh,0,-0.14,0,0.045,0.14,0.045,SK);
+    const el=M4.mul(sh,M4.mul(M4.T(0,-0.28,0),M4.Rx(v<0.3?0.15:1.35)));
+    put(el,0,-0.13,0,0.04,0.13,0.04,SK);
+  }
+  runnerBoxes=n;
+}
+
+/* ---------------- GPU kurulum + çizim ---------------- */
+let device,gctx,format,pipes={},bufs={},bg,depthView,msaaView,sizeW=0,sizeH=0,terr,meshes={},lists={},instBuf;
+let T=0;
+const UF=new Float32Array(64);
+async function initGPU(){
+  if(!navigator.gpu)throw new Error('Bu tarayıcıda WebGPU yok. Güncel Chrome / Edge (113+), Safari 18+ veya Firefox 141+ kullan. Gerekirse sayfayı yeni sekmede aç.');
+  const ad=await navigator.gpu.requestAdapter({powerPreference:'high-performance'});
+  if(!ad)throw new Error('WebGPU adaptörü bulunamadı (GPU / sürücü desteği gerekli).');
+  device=await ad.requestDevice();
+  device.lost.then(i=>showErr('GPU bağlantısı koptu: '+i.message));
+  device.addEventListener('uncapturederror',e=>showErr('GPU hatası: '+e.error.message));
+  gctx=cv.getContext('webgpu');format=navigator.gpu.getPreferredCanvasFormat();gctx.configure({device,format,alphaMode:'opaque'});
+  const mod=device.createShaderModule({code:WGSL}),info=await mod.getCompilationInfo(),errs=info.messages.filter(m=>m.type==='error');
+  if(errs.length)throw new Error('WGSL derleme hatası:\n'+errs.map(m=>`${m.lineNum}:${m.linePos} ${m.message}`).join('\n'));
+  const bgl=device.createBindGroupLayout({entries:[{binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:'uniform'}}]});
+  const layout=device.createPipelineLayout({bindGroupLayouts:[bgl]});
+  bufs.u=device.createBuffer({size:256,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+  bg=device.createBindGroup({layout:bgl,entries:[{binding:0,resource:{buffer:bufs.u}}]});
+  const ms={count:4},ds=(w,c)=>({format:'depth24plus',depthWriteEnabled:w,depthCompare:c});
+  pipes.sky=device.createRenderPipeline({layout,vertex:{module:mod,entryPoint:'vs_sky'},fragment:{module:mod,entryPoint:'fs_sky',targets:[{format}]},primitive:{topology:'triangle-list'},depthStencil:ds(false,'always'),multisample:ms});
+  pipes.terr=device.createRenderPipeline({layout,vertex:{module:mod,entryPoint:'vs_terrain',buffers:[{arrayStride:28,attributes:[{shaderLocation:0,offset:0,format:'float32x3'},{shaderLocation:1,offset:12,format:'float32x3'},{shaderLocation:2,offset:24,format:'float32'}]}]},fragment:{module:mod,entryPoint:'fs_terrain',targets:[{format}]},primitive:{topology:'triangle-list',cullMode:'none'},depthStencil:ds(true,'less'),multisample:ms});
+  pipes.props=device.createRenderPipeline({layout,vertex:{module:mod,entryPoint:'vs_props',buffers:[
+    {arrayStride:36,attributes:[{shaderLocation:0,offset:0,format:'float32x3'},{shaderLocation:1,offset:12,format:'float32x3'},{shaderLocation:2,offset:24,format:'float32x3'}]},
+    {arrayStride:32,stepMode:'instance',attributes:[{shaderLocation:3,offset:0,format:'float32x4'},{shaderLocation:4,offset:16,format:'float32x4'}]}]},
+    fragment:{module:mod,entryPoint:'fs_props',targets:[{format}]},primitive:{topology:'triangle-list',cullMode:'none'},depthStencil:ds(true,'less'),multisample:ms});
+  pipes.rain=device.createRenderPipeline({layout,vertex:{module:mod,entryPoint:'vs_rain'},fragment:{module:mod,entryPoint:'fs_rain',targets:[{format,blend:{color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha',operation:'add'},alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha',operation:'add'}}}]},primitive:{topology:'triangle-list'},depthStencil:ds(false,'less'),multisample:ms});
+}
+const mkBuf=(data,usage)=>{const b=device.createBuffer({size:(data.byteLength+3)&~3,usage:usage|GPUBufferUsage.COPY_DST});device.queue.writeBuffer(b,0,data);return b};
+const mkMesh=m=>({vb:mkBuf(m.v,GPUBufferUsage.VERTEX),ib:mkBuf(m.i,GPUBufferUsage.INDEX),n:m.i.length});
+function buildWorld(){
+  const t=buildTerrain();terr={vb:mkBuf(t.verts,GPUBufferUsage.VERTEX),ib:mkBuf(t.idx,GPUBufferUsage.INDEX),nRows:t.nRows};
+  meshes.pine=mkMesh(meshPine());meshes.round=mkMesh(meshRound());meshes.marker=mkMesh(meshMarker());meshes.arch=mkMesh(meshArch());
+  meshes.runner={vb:device.createBuffer({size:runnerArr.byteLength,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST}),ib:null,n:0};
+  const ri=new Uint32Array(MAX_BOX*36);for(let b=0;b<MAX_BOX;b++)for(let f=0;f<6;f++){const base=b*24+f*4,k=b*36+f*6;ri.set([base,base+1,base+2,base,base+2,base+3],k)}
+  meshes.runner.ib=mkBuf(ri,GPUBufferUsage.INDEX);
+  // örnekler (ağaç / tabela / kemer / koşucu)
+  const rng=mulberry32(1234),inst=[];
+  const pushI=(x,y,z,s,r,g,b,rot)=>inst.push(x,y,z,s,r,g,b,rot);
+  const spawn=(name,N,kind)=>{const first=inst.length/8,ds=new Float32Array(N),step=(D_MAX+80)/N;
+    for(let k=0;k<N;k++){const d=-80+(k+rng())*step,z=-d,side=rng()<0.5?-1:1,u=side*(9+Math.pow(rng(),1.6)*55),x=xc(z)+u,s=0.8+rng()*0.9;ds[k]=d;
+      const t=kind==='pine'?[0.85+0.3*rng(),0.85+0.3*rng(),0.85+0.3*rng()]:[0.9+0.5*rng(),0.9+0.2*rng(),0.7+0.2*rng()];
+      pushI(x,H(x,z),z,s,t[0],t[1],t[2],rng()*6.28)}
+    lists[name]={first,count:N,d:ds}};
+  spawn('pine',8000,'pine');spawn('round',5000,'round');
+  const mfirst=inst.length/8,md=[];
+  for(let m=1;;m++){const d=dOfS(S0+m*100);if(d>D_MAX-250)break;const z=-d,x=xc(z)+4.9,big=m%10===0;md.push(d);pushI(x,H(x,z),z,big?1.7:1.0,big?1:1,big?0.25:0.95,big?0.2:0.85,tangentYaw(z))}
+  lists.marker={first:mfirst,count:md.length,d:Float32Array.from(md)};
+  lists.arch={first:inst.length/8,count:2};
+  {const z0=-START_D,x0=xc(z0);pushI(x0,H(x0,z0),z0,1,0.55,1,0.7,tangentYaw(z0))}
+  pushI(0,-1000,0,1,1,1,1,0);  // bitiş kemeri, startRun'da yerleştirilir
+  archFinishIdx=lists.arch.first+1;
+  lists.runner={first:inst.length/8};pushI(0,0,0,1,1,1,1,0);
+  const arr=new Float32Array(inst);instBuf=mkBuf(arr,GPUBufferUsage.VERTEX);
+}
+function placeFinish(d){const z=-d,x=xc(z);device.queue.writeBuffer(instBuf,archFinishIdx*32,new Float32Array([x,H(x,z),z,1,1,1,1,tangentYaw(z)]))}
+function resize(){
+  const dpr=Math.min(window.devicePixelRatio||1,document.body.classList.contains('touch')?1.25:1.75),w=Math.max(2,Math.floor(innerWidth*dpr)),h=Math.max(2,Math.floor(innerHeight*dpr));
+  if(w===sizeW&&h===sizeH)return;sizeW=w;sizeH=h;cv.width=w;cv.height=h;
+  if(depthView)depthView._t.destroy();if(msaaView)msaaView._t.destroy();
+  const dt=device.createTexture({size:[w,h],format:'depth24plus',sampleCount:4,usage:GPUTextureUsage.RENDER_ATTACHMENT});
+  const mt=device.createTexture({size:[w,h],format,sampleCount:4,usage:GPUTextureUsage.RENDER_ATTACHMENT});
+  depthView=dt.createView();depthView._t=dt;msaaView=mt.createView();msaaView._t=mt;
+}
+const lowerBound=(a,v)=>{let lo=0,hi=a.length;while(lo<hi){const m=(lo+hi)>>1;if(a[m]<v)lo=m+1;else hi=m}return lo};
+function render(cam,L){
+  resize();
+  const aspect=sizeW/sizeH,eye=cam.eye;
+  let f=[cam.tgt[0]-eye[0],cam.tgt[1]-eye[1],cam.tgt[2]-eye[2]];let fl=Math.hypot(...f);f=f.map(x=>x/fl);
+  let r0=[-f[2],0,f[0]];let rl=Math.hypot(...r0)||1;r0=r0.map(x=>x/rl);
+  const sr=Math.sin(cam.roll),cr=Math.cos(cam.roll);let upv=[r0[0]*sr,cr,r0[2]*sr];
+  const view=M4.look(eye,cam.tgt,upv),proj=M4.persp(cam.fov*Math.PI/180,aspect,0.05,3000),vp=M4.mul(proj,view);
+  const rt=[f[1]*upv[2]-f[2]*upv[1],f[2]*upv[0]-f[0]*upv[2],f[0]*upv[1]-f[1]*upv[0]];let rtl=Math.hypot(...rt);const right=rt.map(x=>x/rtl);
+  const up2=[right[1]*f[2]-right[2]*f[1],right[2]*f[0]-right[0]*f[2],right[0]*f[1]-right[1]*f[0]];
+  const tY=Math.tan(cam.fov*Math.PI/360),tX=tY*aspect;
+  UF.set(vp,0);UF.set([eye[0],eye[1],eye[2],T%7200],16);UF.set([right[0],right[1],right[2],tX],20);UF.set([up2[0],up2[1],up2[2],tY],24);UF.set([f[0],f[1],f[2],0],28);
+  UF.set([L.sun[0],L.sun[1],L.sun[2],W.rain],32);UF.set([L.col[0],L.col[1],L.col[2],W.wet],36);UF.set([L.hor[0],L.hor[1],L.hor[2],L.fogD],40);UF.set([L.top[0],L.top[1],L.top[2],0.1+0.9*L.dayK],44);
+  const wv=0.8;UF.set([Math.cos(W.wdir)*W.wind*wv,Math.sin(W.wdir)*W.wind*wv,9.0,aspect],48);UF.set([sizeW,sizeH,0,0],52);
+  device.queue.writeBuffer(bufs.u,0,UF);
+  buildRunner();device.queue.writeBuffer(meshes.runner.vb,0,runnerArr,0,runnerBoxes*24*9);
+  const enc=device.createCommandEncoder();
+  const pass=enc.beginRenderPass({colorAttachments:[{view:msaaView,resolveTarget:gctx.getCurrentTexture().createView(),clearValue:{r:0,g:0,b:0,a:1},loadOp:'clear',storeOp:'discard'}],
+    depthStencilAttachment:{view:depthView,depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'discard'}});
+  pass.setBindGroup(0,bg);
+  pass.setPipeline(pipes.sky);pass.draw(3);
+  // arazi (görünür satır aralığı)
+  const dPl=-R.z,fwdD=clamp(L.vis,500,1600),r0i=clamp(Math.floor((dPl-200-D_MIN)/ROW),0,terr.nRows-2),r1i=clamp(Math.ceil((dPl+fwdD-D_MIN)/ROW),r0i+1,terr.nRows-1),per=(COLS-1)*6;
+  pass.setPipeline(pipes.terr);pass.setVertexBuffer(0,terr.vb);pass.setIndexBuffer(terr.ib,'uint32');pass.drawIndexed((r1i-r0i)*per,1,r0i*per);
+  // nesneler
+  pass.setPipeline(pipes.props);
+  const drawL=(name,mesh)=>{const l=lists[name],a=lowerBound(l.d,dPl-200),b=lowerBound(l.d,dPl+fwdD),cnt=b-a;if(cnt<=0)return;pass.setVertexBuffer(0,mesh.vb);pass.setIndexBuffer(mesh.ib,'uint32');pass.setVertexBuffer(1,instBuf,(l.first+a)*32,cnt*32);pass.drawIndexed(mesh.n,cnt)};
+  drawL('pine',meshes.pine);drawL('round',meshes.round);drawL('marker',meshes.marker);
+  pass.setVertexBuffer(0,meshes.arch.vb);pass.setIndexBuffer(meshes.arch.ib,'uint32');pass.setVertexBuffer(1,instBuf,lists.arch.first*32,2*32);pass.drawIndexed(meshes.arch.n,2);
+  pass.setVertexBuffer(0,meshes.runner.vb);pass.setIndexBuffer(meshes.runner.ib,'uint32');pass.setVertexBuffer(1,instBuf,lists.runner.first*32,32);pass.drawIndexed(runnerBoxes*36,1);
+  // yağmur
+  if(W.rain>0.03){pass.setPipeline(pipes.rain);pass.draw(6,Math.floor(9000*Math.pow(W.rain,0.8)))}
+  pass.end();
+  device.queue.submit([enc.finish()]);
+}
+/* ---------------- Ana döngü ---------------- */
+let lastTs=0,errShown=false;
+function frame(ts){
+  requestAnimationFrame(frame);
+  const dtR=Math.min(0.05,(ts-lastTs)/1000||0.016);lastTs=ts;T+=dtR;
+  try{
+    if(MG.cur)MG.cur.update(dtR);
+    if(R.on&&!R.paused){let rem=dtR*R.ts;while(rem>0&&R.on){const d=Math.min(rem,0.04);stepRun(d);rem-=d}}
+    else if(!R.on)updateWeather(dtR,false);
+    const L=computeLook(),cam=cameraFor(dtR,L);
+    if(R.on&&R.ph){R.ph.breathPh+=(0.3+1.0*R.ratio*R.ratio+0.3*R.fatigue)*dtR*(R.v>0.2?1:0.5)}
+    render(cam,L);
+    if(R.on)updHUD(dtR);
+    // ses
+    if(Aud.ctx){Aud.set(Aud.rain,0.11*Math.pow(W.rain,0.8));Aud.set(Aud.wind,0.025+0.012*W.wind+0.006*R.v);
+      const ef=R.on?R.ratio:0.1,env=Math.pow(Math.max(0,Math.sin((R.ph?R.ph.breathPh:0)*6.283)),1.5);Aud.set(Aud.breath,R.on?env*(0.01+0.09*ef*ef+0.05*R.fatigue):0,0.05)}
+  }catch(e){if(!errShown){errShown=true;showErr('Çalışma hatası: '+(e&&e.stack||e))}}
+}
+(async function main(){
+  try{
+    $('#ui').classList.add('on');$('#ui').innerHTML='<div class="card center"><h2>Dünya üretiliyor…</h2><p class="mut">Arazi, ağaçlar ve shader\'lar hazırlanıyor.</p></div>';
+    await initGPU();
+    await new Promise(r=>setTimeout(r,30));
+    buildWorld();
+    // başlangıç koşucu konumu (hub)
+    const z0=-START_D;R.x=xc(z0);R.z=z0;R.yaw=tangentYaw(z0);R.env=envAt(R.x,R.z,R.yaw);R.ph={breathPh:0,hr:62,warm:0};
+    P.clock=P.clock;updateWeather(0,true);
+    window.__dbg={R,W,MG,get P(){return P},act,startRun,stepRun,buildRunner,get err(){return errShown}};
+    addEventListener('resize',()=>{});
+    showTitle();
+    requestAnimationFrame(frame);
+  }catch(e){UI.hide();showErr(String(e&&e.message||e))}
+})();
+</script>
+</body>
+</html>
